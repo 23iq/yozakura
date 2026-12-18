@@ -221,3 +221,29 @@ func TestPlanVoiceVulkanAndDeps(t *testing.T) {
 		}
 	}
 }
+
+func TestNativePackageFamilies(t *testing.T) {
+	for _, distro := range []string{"debian", "suse"} {
+		p := Platform{Distro: distro}
+		c := loadReal(t)
+		jobs := plan(t, c, p, Detect(c, p, fakeProbe{}), PlanOptions{}, "codex")
+		if !reflect.DeepEqual(kinds(jobs), []JobKind{KindSystem, KindNpm}) || !reflect.DeepEqual(jobs[0].Pkgs, []string{"nodejs", "npm"}) {
+			t.Fatalf("%s: %+v", distro, jobs)
+		}
+	}
+}
+
+func TestAvailabilityWithoutHelper(t *testing.T) {
+	c := &Catalog{Entries: []Entry{{ID: "test", Install: Install{Arch: &Method{AUR: []string{"test"}}, Flatpak: "org.test.App"}}}}
+	p := Platform{Distro: "arch"}
+	if s := Detect(c, p, fakeProbe{})["test"]; s.State != StateUnavailable || s.Reason != "needs_aur_helper" {
+		t.Fatal(s)
+	}
+	p.HasFlatpak = true
+	if s := Detect(c, p, fakeProbe{})["test"]; s.State != StateMissing {
+		t.Fatal(s)
+	}
+	if got := dpkgNames("installed fish\nconfig-files mpv\nunpacked kitty\n"); !reflect.DeepEqual(got, map[string]bool{"fish": true}) {
+		t.Fatal(got)
+	}
+}

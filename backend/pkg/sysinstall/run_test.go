@@ -195,3 +195,16 @@ func TestWriteFileAtomicKeepsMode(t *testing.T) {
 		t.Fatalf("data=%q mode=%v", d, st.Mode())
 	}
 }
+
+func TestNativeExtras(t *testing.T) {
+	for distro, want := range map[string][]string{
+		"debian": {"apt-get", "-y", "install", "--", "nodejs", "npm"},
+		"suse":   {"zypper", "--non-interactive", "install", "--auto-agree-with-licenses", "--", "nodejs", "npm"},
+	} {
+		f := &fakeSys{}
+		err := f.helper(&bytes.Buffer{}).Install(realCatalog(t), extras.Platform{Distro: distro}, []string{"nodejs"})
+		if err != nil || len(f.calls) != 1 || !reflect.DeepEqual(f.calls[0], want) {
+			t.Fatalf("%s: %v %v", distro, f.calls, err)
+		}
+	}
+}

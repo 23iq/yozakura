@@ -99,6 +99,23 @@ newer_protocols() {
 mkdir -p "$ROOT"
 pkg-config --atleast-version="$WP_MIN" wayland-protocols 2>/dev/null || newer_protocols
 
+# Leave memory for the linker and the rest of the session. Respect cgroup
+# limits in containers and an explicit CMake parallelism setting.
+jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-}"
+if [[ -z "$jobs" ]]; then
+  jobs="$(nproc)"
+  if [[ -r /proc/meminfo ]]; then
+    read -r _ kib _ < /proc/meminfo
+    if [[ -r /sys/fs/cgroup/memory.max ]]; then
+      limit="$(< /sys/fs/cgroup/memory.max)"
+      if [[ "$limit" =~ ^[0-9]+$ ]] && ((limit / 1024 < kib)); then kib=$((limit / 1024)); fi
+    fi
+    cap=$((kib / 2097152))
+    ((jobs <= cap)) || jobs=$cap
+    ((jobs > 0)) || jobs=1
+  fi
+fi
+
 # build REF: clone REF (a tag, or master) and build it.
 build() {
   local ref="$1" src="$ROOT/src-$1" repo
@@ -120,7 +137,7 @@ build() {
   cmake -S "$src" -B "$ROOT/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DDISTRIBUTOR="$BRAND_DISPLAY_NAME installer (source build)" -DCRASH_HANDLER=OFF &&
-    cmake --build "$ROOT/build"
+    cmake --build "$ROOT/build" --parallel "$jobs"
 }
 
 # A Qt newer than the tag knows breaks the build: upstream master follows Qt.

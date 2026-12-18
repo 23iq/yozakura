@@ -52,6 +52,8 @@ type DetectSpec struct {
 // Install lists the ways an entry can be installed.
 type Install struct {
 	Arch    *Method     `json:"arch,omitempty"`
+	Debian  *Method     `json:"debian,omitempty"`
+	Suse    *Method     `json:"suse,omitempty"`
 	Fedora  *Method     `json:"fedora,omitempty"`
 	Flatpak string      `json:"flatpak,omitempty"`
 	Npm     string      `json:"npm,omitempty"`
@@ -105,7 +107,7 @@ var (
 
 	scriptHosts = map[string]bool{"claude.ai": true, "opencode.ai": true, "ohmyposh.dev": true}
 	gpuKeys     = map[string]bool{"nvidia": true, "amd": true, "intel": true, "none": true}
-	distroKeys  = map[string]bool{"arch": true, "fedora": true}
+	distroKeys  = map[string]bool{"arch": true, "fedora": true, "debian": true, "suse": true}
 )
 
 // CatalogPath returns <shell repo>/assets/catalog/extras.json.
@@ -249,13 +251,36 @@ func (m *Method) validate() error {
 	return checkPkgs(m.AUR)
 }
 
+// Native selects the catalog method for the given package family.
+func (in Install) Native(distro string) *Method {
+	switch distro {
+	case "arch":
+		return in.Arch
+	case "fedora":
+		return in.Fedora
+	case "suse":
+		return in.Suse
+	case "debian":
+		return in.Debian
+	}
+	return nil
+}
+
 func (e *Entry) validateInstall() error {
 	in := e.Install
-	if err := in.Arch.validate(); err != nil {
-		return err
-	}
-	if err := in.Fedora.validate(); err != nil {
-		return err
+	native := false
+	for family := range distroKeys {
+		m := in.Native(family)
+		if m == nil {
+			continue
+		}
+		native = true
+		if err := m.validate(); err != nil {
+			return err
+		}
+		if family != "arch" && len(m.AUR) > 0 {
+			return fmt.Errorf("aur is arch only")
+		}
 	}
 	if in.Flatpak != "" && !reFlatpak.MatchString(in.Flatpak) {
 		return fmt.Errorf("bad flatpak id %q", in.Flatpak)
@@ -274,7 +299,7 @@ func (e *Entry) validateInstall() error {
 			return err
 		}
 	}
-	if in.Arch == nil && in.Fedora == nil && in.Flatpak == "" && in.Npm == "" &&
+	if !native && in.Flatpak == "" && in.Npm == "" &&
 		in.Script == nil && in.Shell == "" {
 		return fmt.Errorf("no install method")
 	}

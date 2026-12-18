@@ -149,7 +149,7 @@ func TestBootstrapStartsTheFallbackVerb(t *testing.T) {
 		t.Fatalf("niri bootstrap:\n%s", niri)
 	}
 	mango := bootstrapBody(mangoConfig, "/opt/bin/yozakura", argv)
-	if !strings.Contains(mango, "exec-once = /opt/bin/yozakura polkit-fallback\n") {
+	if !strings.Contains(mango, "exec_once = /opt/bin/yozakura polkit-fallback\n") {
 		t.Fatalf("mango bootstrap:\n%s", mango)
 	}
 	// A launcher path with a space stays one argument / one sh word.
@@ -157,7 +157,7 @@ func TestBootstrapStartsTheFallbackVerb(t *testing.T) {
 	if niri := bootstrapBody(niriConfig, spaced[0], spaced); !strings.Contains(niri, `spawn-at-startup "/home/a b/bin/yozakura" "polkit-fallback"`+"\n") {
 		t.Fatalf("niri bootstrap with a space:\n%s", niri)
 	}
-	if mango := bootstrapBody(mangoConfig, spaced[0], spaced); !strings.Contains(mango, "exec-once = '/home/a b/bin/yozakura' polkit-fallback\n") {
+	if mango := bootstrapBody(mangoConfig, spaced[0], spaced); !strings.Contains(mango, "exec_once = '/home/a b/bin/yozakura' polkit-fallback\n") {
 		t.Fatalf("mango bootstrap with a space:\n%s", mango)
 	}
 	if body := bootstrapBody(mangoConfig, "/opt/bin/yozakura", nil); strings.Contains(body, "polkit") {

@@ -289,23 +289,41 @@ def test_moved_tag(home, root):
     check(r.returncode == 0 and commit_of(src, "HEAD") == moved, f"second run: {r.stderr}")
 
 
+def test_interrupted_clone(home, root):
+    origin = make_origin(root)
+    target = root / "sources with spaces"
+    setup = f'REPO_URL="{origin}"; SRC_DIR="{target}"\n'
+    failed = sh(setup + 'git() { touch "${!#}/partial"; return 1; }\nclone_repo', home)
+    check(failed.returncode != 0 and not target.exists(), "incomplete clone published")
+    check(not list(root.glob("*.clone.*")), "staging checkout leaked")
+    retry = sh(setup + 'clone_repo', home)
+    check(retry.returncode == 0 and (target / ".git").exists(), f"retry: {retry.stderr}")
+    marker = target / "mine"
+    marker.write_text("unchanged")
+    duplicate = sh(setup + 'clone_repo', home)
+    check(duplicate.returncode != 0 and marker.read_text() == "unchanged", "existing checkout replaced")
+
+
 def test_download_release_url(home, root):
+    git(root, "init", "-q")
+    git(root, "commit", "-q", "--allow-empty", "-m", "release")
+    git(root, "tag", "0.4.2-beta.1")
     script = ('curl() { printf "%s\\n" "$*" >>"$CALLS"; return 22; }\n'
               f'REPO_URL=https://example.invalid/o/r.git; SRC_DIR={root}\n'
-              'RELEASE_TAG=0.4.2-beta.1; download_release || true\nRELEASE_TAG=; download_release || true\n')
+              'RELEASE_TAG=0.4.2-beta.1; download_release || true\ngit -C "$SRC_DIR" commit -q --allow-empty -m next\ndownload_release || true\nRELEASE_TAG=; download_release || true\n')
     calls = root / "curl-calls"
     lib_env = f"CALLS={calls}\n"
     sh(lib_env + script, home)
     lines = calls.read_text().splitlines() if calls.exists() else []
     check(any("https://example.invalid/o/r/releases/download/0.4.2-beta.1/SHA256SUMS" in x for x in lines),
           f"tag channel does not download its release: {lines}")
-    check(any("https://example.invalid/o/r/releases/latest/download/SHA256SUMS" in x for x in lines),
-          f"no tag: not the latest release: {lines}")
+    check(len(lines) == 1 and "/latest/" not in lines[0], f"untagged source used unrelated binaries: {lines}")
 
     # a tag without release assets (v-prefixed tags, a beta without
     # assets): a clear failure, never another release's binaries
     for tag in ("v0.4.2", "0.4.3-beta.1"):
         calls.unlink(missing_ok=True)
+        git(root, "tag", tag)
         script = ('curl() { printf "%s\\n" "$*" >>"$CALLS"; [[ "$*" != *"/releases/download/"* ]]; }\n'
                   f'REPO_URL=https://example.invalid/o/r.git; SRC_DIR={root}\n'
                   f'RELEASE_TAG={tag}; download_release && echo exit=0 || echo "exit=$?"\n')
@@ -337,7 +355,7 @@ def main():
         return 0
     tests = [test_pick_tag_fixture, test_options, test_resolve_channel, test_sync_repo, test_pre_channel_releases,
              test_remote_tags_only, test_local_commits, test_moved_tag,
-             test_download_release_url, test_save_channel]
+             test_interrupted_clone, test_download_release_url, test_save_channel]
     for t in tests:
         with tempfile.TemporaryDirectory(prefix="install-ch-") as d:
             root = Path(d)

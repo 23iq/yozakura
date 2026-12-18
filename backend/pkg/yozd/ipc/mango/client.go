@@ -563,21 +563,21 @@ func (m *Mango) SetConfig(key string, value interface{}) error {
 	v := fmt.Sprint(value)
 	switch key {
 	case "gaps.inner":
-		if err := conn.Dispatch("setoption gappih " + v); err != nil {
+		if err := conn.Dispatch("setoption gap_inner_horizontal " + v); err != nil {
 			return err
 		}
-		return conn.Dispatch("setoption gappiv " + v)
+		return conn.Dispatch("setoption gap_inner_vertical " + v)
 	case "gaps.outer":
-		if err := conn.Dispatch("setoption gappoh " + v); err != nil {
+		if err := conn.Dispatch("setoption gap_outer_horizontal " + v); err != nil {
 			return err
 		}
-		return conn.Dispatch("setoption gappov " + v)
+		return conn.Dispatch("setoption gap_outer_vertical " + v)
 	case "border.width":
-		return conn.Dispatch("setoption borderpx " + v)
+		return conn.Dispatch("setoption border_px " + v)
 	case "border.active_color":
-		return conn.Dispatch("setoption focuscolor " + ipc.MangoColor(v))
+		return conn.Dispatch("setoption focus_color " + ipc.MangoColor(v))
 	case "border.inactive_color":
-		return conn.Dispatch("setoption bordercolor " + ipc.MangoColor(v))
+		return conn.Dispatch("setoption border_color " + ipc.MangoColor(v))
 	case "opacity.active":
 		return conn.Dispatch("setoption focused_opacity " + v)
 	case "opacity.inactive":

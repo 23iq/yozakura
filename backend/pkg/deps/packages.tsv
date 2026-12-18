@@ -4,26 +4,30 @@
 #   need    required (the shell does not start without it), standard
 #           (installed by default; a feature degrades without it), build,
 #           hyprland|niri|mango (required only for that compositor), or an
-#           optional feature: voice, depth, sddm
+#           optional feature: voice, depth, sddm, tools
 #   check   alternatives separated by "|": a command on PATH, an absolute
 #           path glob, or font:<family substring>; "-" = package query only
-#   arch    Arch packages (space-separated; aur:<name> from the AUR, "-" none)
+#   arch    Arch packages (space-separated; "-" none)
 #   fedora  Fedora packages (lionheartp/Hyprland COPR for the Hyprland stack)
 #   suse    openSUSE packages (zypper; Tumbleweed names)
 #   debian  Debian/Ubuntu packages (apt; Ubuntu 26.04 names, Debian lacks some)
 #   purpose what breaks without it
 # Package cells: "-" none (the yozd row is built from this repository, the
-# Phosphor font is installed per user), aur:<name> from the AUR,
+# Phosphor font is bundled with the QML),
 # src:<name> built or fetched by scripts/deps/<name>.sh where the distro has
 # no package, flatpak:<app id> from Flathub (per user). In check,
-# flatpak:<app id> is an installed Flatpak app. A package a distro release does not carry is left out of the
-# plan and named there; its row degrades like a missing standard one.
+# flatpak:<app id> is an installed Flatpak app. The installer checks the compositor before installing packages.
+# Minimum supported major.minor versions for the installer and doctor.
+#min hyprland 0.56
+#min niri 25.11
+#min quickshell 0.3
+#min qt6-base 6.8
+#min matugen 4.0
 #id	need	check	arch	fedora	suse	debian	purpose
 git	build	git	git	git	git	git	fetching and updating the sources
 go	build	go	go	golang	go	golang-go	building the backend
 make	build	make	make	make	make	make	building the backend
-curl	build	curl	curl	curl	curl	curl	downloads (installer, fonts, models)
-unzip	build	unzip	unzip	unzip	unzip	unzip	unpacking the icon font
+curl	build	curl	curl	curl	curl	curl	downloads (installer, models)
 diffutils	build	cmp	diffutils	diffutils	diffutils	diffutils	comparing files (the build, the login theme sync)
 hyprland	hyprland	Hyprland|hyprland	hyprland	hyprland	hyprland	hyprland	the compositor (and its display-manager session entry)
 yozd	required	yozd	-	-	-	-	the compositor daemon (binds, rules, config), built from this repository
@@ -45,7 +49,7 @@ pactl	standard	pactl	libpulse	pulseaudio-utils	pulseaudio-utils	pulseaudio-utils
 canberra	standard	canberra-gtk-play	libcanberra sound-theme-freedesktop	libcanberra-gtk3 sound-theme-freedesktop	canberra-gtk-play sound-theme-freedesktop	gnome-session-canberra sound-theme-freedesktop	notification event sounds
 pw-record	standard	pw-record	pipewire-audio	pipewire-utils	pipewire-tools	pipewire-bin	audio visualizer input, voice recording
 playerctl	standard	playerctl	playerctl	playerctl	playerctl	playerctl	media controls
-cava	standard	cava	cava	cava	cava	cava	audio visualizer
+cava	tools	cava	cava	cava	cava	cava	audio visualizer
 ffmpeg	standard	ffmpeg	ffmpeg x264	ffmpeg-free	ffmpeg	ffmpeg	video wallpapers, thumbnails, recordings
 networkmanager	standard	nmcli	networkmanager network-manager-applet	NetworkManager network-manager-applet	NetworkManager NetworkManager-applet	network-manager network-manager-gnome	network panel
 bluez	standard	bluetoothctl	bluez bluez-utils blueman	bluez blueman	bluez blueman	bluez blueman	bluetooth panel
@@ -57,7 +61,7 @@ libnotify	standard	notify-send	libnotify	libnotify	libnotify-tools	libnotify-bin
 wl-clipboard	standard	wl-copy	wl-clipboard	wl-clipboard	wl-clipboard	wl-clipboard	clipboard history
 wtype	standard	wtype	wtype	wtype	wtype	wtype	typing emoji and dictated text
 grim	standard	grim	grim	grim	grim	grim	screenshots
-gradia	standard	gradia|flatpak:be.alexandervanhee.gradia	gradia	flatpak:be.alexandervanhee.gradia	flatpak:be.alexandervanhee.gradia	flatpak:be.alexandervanhee.gradia	screenshot editor (annotate, crop, the Edit button)
+gradia	tools	gradia|flatpak:be.alexandervanhee.gradia	gradia	flatpak:be.alexandervanhee.gradia	flatpak:be.alexandervanhee.gradia	flatpak:be.alexandervanhee.gradia	screenshot editor (annotate, crop, the Edit button)
 slurp	standard	slurp	slurp	slurp	slurp	slurp	region selection
 wlsunset	standard	wlsunset	wlsunset	wlsunset	wlsunset	wlsunset	night light
 jq	standard	jq	jq	jq	jq	jq	scripts
@@ -67,15 +71,15 @@ fontconfig	standard	fc-list	fontconfig	fontconfig	fontconfig	fontconfig	font loo
 sqlite	standard	sqlite3	sqlite	sqlite	sqlite3	sqlite3	key store
 hostname	standard	hostname	inetutils	hostname	hostname	hostname	system info
 xdg-utils	standard	xdg-open	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs	opening files and links
-tesseract	standard	tesseract	tesseract tesseract-data-eng tesseract-data-spa tesseract-data-jpn tesseract-data-chi_sim tesseract-data-chi_tra tesseract-data-kor tesseract-data-lat	tesseract tesseract-langpack-eng tesseract-langpack-spa tesseract-langpack-jpn tesseract-langpack-chi_sim tesseract-langpack-chi_tra tesseract-langpack-kor tesseract-langpack-lat	tesseract-ocr tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-spa tesseract-ocr-traineddata-jpn tesseract-ocr-traineddata-chi_sim tesseract-ocr-traineddata-chi_tra tesseract-ocr-traineddata-kor tesseract-ocr-traineddata-lat	tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-jpn tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-kor tesseract-ocr-lat	OCR (text from screen)
+tesseract	tools	tesseract	tesseract tesseract-data-eng tesseract-data-spa tesseract-data-jpn tesseract-data-chi_sim tesseract-data-chi_tra tesseract-data-kor tesseract-data-lat	tesseract tesseract-langpack-eng tesseract-langpack-spa tesseract-langpack-jpn tesseract-langpack-chi_sim tesseract-langpack-chi_tra tesseract-langpack-kor tesseract-langpack-lat	tesseract-ocr tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-spa tesseract-ocr-traineddata-jpn tesseract-ocr-traineddata-chi_sim tesseract-ocr-traineddata-chi_tra tesseract-ocr-traineddata-kor tesseract-ocr-traineddata-lat	tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-jpn tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-kor tesseract-ocr-lat	OCR (text from screen)
 which	standard	which	which	which	which	debianutils	finding programs (the audio effects toggle)
 kitty	standard	kitty	kitty	kitty	kitty	kitty	default terminal
-tmux	standard	tmux	tmux	tmux	tmux	tmux	tmux panel
-khal	standard	khal	khal	khal	-	khal	calendar events on the dashboard
+tmux	tools	tmux	tmux	tmux	tmux	tmux	tmux panel
+khal	tools	khal	khal	khal	-	khal	calendar events on the dashboard
 zip	standard	zip|bsdtar	zip	zip	zip	zip	Telegram theme package
 zenity	standard	zenity|kdialog	zenity	zenity	zenity	zenity	file and color dialogs
-easyeffects	standard	easyeffects	easyeffects pavucontrol	easyeffects pavucontrol	easyeffects pavucontrol	easyeffects pavucontrol	audio effects, mixer
-gpu-screen-recorder	standard	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	screen recording
+easyeffects	tools	easyeffects	easyeffects pavucontrol	easyeffects pavucontrol	easyeffects pavucontrol	easyeffects pavucontrol	audio effects, mixer
+gpu-screen-recorder	tools	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	gpu-screen-recorder	screen recording
 fd	standard	fd|fdfind	fd	fd-find	fd	fd-find	file search in the launcher
 plocate	standard	plocate|locate	plocate	plocate	plocate	plocate	fast file search index
 imagemagick	standard	magick	imagemagick	ImageMagick	ImageMagick	imagemagick	app theme images
@@ -85,7 +89,7 @@ qt6ct	standard	qt6ct	qt6ct	qt6ct	qt6ct	qt6ct	Qt apps follow the palette
 icons	standard	/usr/share/icons/breeze|/usr/share/icons/hicolor	breeze-icons hicolor-icon-theme	breeze-icon-theme hicolor-icon-theme	kf6-breeze-icons hicolor-icon-theme	breeze-icon-theme hicolor-icon-theme	app and tray icons
 fonts	standard	font:Noto Sans CJK	ttf-roboto ttf-roboto-mono ttf-dejavu ttf-liberation noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-nerd-fonts-symbols	google-roboto-fonts google-roboto-mono-fonts dejavu-sans-fonts liberation-sans-fonts google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-emoji-fonts	google-roboto-fonts google-roboto-mono-fonts dejavu-fonts liberation-fonts google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-coloremoji-fonts nerdfonts-symbolsonly-fonts	fonts-roboto fonts-dejavu fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji	text, CJK and emoji glyphs
 mono-font	standard	font:Iosevka Nerd	ttf-iosevka-nerd	-	-	-	the default monospace font (falls back to any monospace)
-phosphor-icons	required	font:Phosphor	aur:ttf-phosphor-icons	-	-	-	UI icons (installed per user when no package is available)
+phosphor-icons	required	-	-	-	-	-	UI icons (bundled)
 niri	niri	niri	niri	niri	niri	niri	the compositor (and its display-manager session entry)
 xwayland-satellite	niri	xwayland-satellite	xwayland-satellite	xwayland-satellite	xwayland-satellite	xwayland-satellite	X11 apps under niri
 portal-gnome	niri	/usr/lib*/xdg-desktop-portal-gnome|/usr/lib/*-linux-gnu/xdg-desktop-portal-gnome|/usr/libexec/xdg-desktop-portal-gnome	xdg-desktop-portal-gnome	xdg-desktop-portal-gnome	xdg-desktop-portal-gnome	xdg-desktop-portal-gnome	screen sharing, screenshots for apps under niri

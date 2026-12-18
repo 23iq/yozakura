@@ -37,7 +37,7 @@ LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 LOG_FILE="$LOG_DIR/install.log"
 DEPS_PATH="backend/pkg/deps/packages.tsv"
 FEDORA_COPR="lionheartp/Hyprland"
-PHOSPHOR_VERSION="2.1.2"
+MINIMAL=0 WITH_TOOLS=0
 SYS_BIN="${YOZAKURA_SYS_BIN:-/usr/local/bin}"
 # Root-owned copy of the binary that pkexec runs for the setup wizard's app
 # installs: user-level code cannot replace it (unlike ~/.local/bin).
@@ -65,7 +65,7 @@ DOCTOR_FAILED=0
 # DM_ENABLE: its unit when this run enables it (choose_login).
 TTY="" DISTRO="" DISTRO_NAME="" GPU="" DM="" DM_STATE="" DM_ENABLE="" DM_STALE_LINK=0 SUDO_OK=0 SUDO_FAILED=0 KEEPALIVE_PID=""
 DEPS_TSV=""
-PKGS=() AUR_PKGS=() SERVICES=() LINK_BINS=0 ADD_INPUT_GROUP=0 AUR_HELPER="" REPO_ACTION=""
+PKGS=() TOOL_PKGS=() SERVICES=() LINK_BINS=0 ADD_INPUT_GROUP=0 AUR_HELPER="" REPO_ACTION=""
 # UNAVAILABLE: planned packages this distribution release does not carry;
 # SRC_BUILDS: scripts/deps/<name>.sh to run; REPLACES: installed packages
 # --force swaps out ("old>new").
@@ -427,9 +427,6 @@ banner_ascii() {
 }
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
-# No `fc-list | grep -q`: grep exits early and pipefail turns fc-list's
-# SIGPIPE into a failure.
-has_phosphor() { local f; f="$(fc-list : family 2>/dev/null || true)"; [[ "${f,,}" == *phosphor* ]]; }
 log() { [[ "$DRY_RUN" == 1 ]] || printf '%s\n' "$*" >>"$LOG_FILE" 2>/dev/null || true; }
 
 # === Dry run ===
@@ -477,10 +474,9 @@ dry_line() {
   [[ "$1" == retry ]] && shift
   case "$1" in
   clone_repo) printf -v what 'git clone %s%q %q' "${BRANCH:+--branch $BRANCH }" "$REPO_URL" "$SRC_DIR" ;;
-  bootstrap_yay) what="git clone https://aur.archlinux.org/yay-bin.git, then makepkg -si (in a temporary dir)" ;;
+  bootstrap_yay) what="git clone https://aur.archlinux.org/yay-bin.git, makepkg as your user, sudo pacman -U, verify yay --version" ;;
   add_input_group) what="sudo usermod -aG input $(id -un) (after sudo groupadd --system input, if it is missing)" ;;
-  phosphor_user_font) what="curl the Phosphor v$PHOSPHOR_VERSION zip, copy its fonts into $(tilde "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/phosphor"), fc-cache" ;;
-  download_release) what="curl the ${RELEASE_TAG:-latest} release binaries and SHA256SUMS into $(tilde "$SRC_DIR"), verify them, chmod 755" ;;
+  download_release) what="curl matching release binaries (exact tag only) and SHA256SUMS into $(tilde "$SRC_DIR"), verify them, chmod 755" ;;
   polkit_autostart) what="append '$(tilde "$BIN_DIR/$APP_ID") $POLKIT_FALLBACK' to $(tilde "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/$(hypr_entry)") (if no polkit agent is configured there): it starts hyprpolkitagent only when $DISPLAY_NAME's own polkit agent is off or unavailable" ;;
   *)
     local a q="'" plain='^[][A-Za-z0-9_./=:,@%+~{}-]+$'
@@ -671,7 +667,9 @@ Install:
   --dry-run         walk the whole install (questions, plan, every step)
                     showing what would run; nothing is changed, no sudo
   --no-deps         skip packages and services (sources + binaries only)
-  --no-aur          Arch: no AUR helper; the icon font is installed per user
+  --minimal         core, terminal and compositor only (no default SDDM)
+  --with-tools      install OCR, Gradia, recorder, audio tools, khal and tmux separately
+  --no-aur          Arch: skip the AUR helper for Extras
   --force           fix what blocks the packages: upgrade the whole system
                     first, replace conflicting packages (pulseaudio, jack2,
                     tlp ... by what the plan installs; the plan lists them),
@@ -729,6 +727,8 @@ parse_args() {
     --no-depth) WITH_DEPTH=0 ;;
     --no-sddm) WITH_SDDM=0 ;;
     --no-deps) INSTALL_DEPS=0 ;;
+    --minimal) MINIMAL=1 ;;
+    --with-tools) WITH_TOOLS=1 ;;
     --no-aur) USE_AUR=0 ;;
     --force | --replace-conflicts) FORCE=1 ;;
     --no-compositor-config | --no-hyprland) COMP_CONFIG=0 ;;
@@ -769,6 +769,7 @@ parse_args() {
     esac
     shift
   done
+  [[ "$MINIMAL" == 0 ]] || WITH_SDDM="${WITH_SDDM:-0}"
   if [[ "$UPDATE_ONLY" == 1 ]]; then WITH_VOICE=0 WITH_DEPTH=0 WITH_SDDM=0; fi
   if [[ -n "$BRANCH" && ("$CHANNEL" == stable || "$CHANNEL" == beta) ]]; then
     die "--branch follows a branch; it goes with --channel git, not $CHANNEL."
@@ -849,6 +850,7 @@ die_without_user() {
   local lines=() l me
   if [[ "$EUID" -eq 0 ]]; then
     while IFS= read -r l; do lines+=("  $l"); done < <(sudo_setup_lines)
+    [[ "$DISTRO" != arch ]] || lines+=("  Or run bash scripts/prepare-arch.sh from a local checkout.")
     die "$1" "The installer runs as your user and uses sudo for the system steps." \
       "No user with sudo rights yet? As root on ${DISTRO_NAME:-this system} (replace yourname):" \
       "${lines[@]}" "Then log in as that user (or: su - yourname) and run the installer again."
@@ -864,8 +866,8 @@ need_sudo() {
     try_sudo
     return 0
   fi
-  has_cmd sudo || die_without_user "sudo is not installed (use --no-deps to skip every step that needs it)."
-  [[ -n "$TTY" ]] || sudo -n true 2>/dev/null || die "sudo needs a password but there is no terminal." "Run 'sudo -v' first, or use --no-deps."
+  has_cmd sudo || die_without_user "sudo is not installed."
+  [[ -n "$TTY" ]] || sudo -n true 2>/dev/null || die "sudo needs a password but there is no terminal." "Run 'sudo -v' first."
   SUDO_FAILED=0
   if ! try_sudo; then
     local lines=() l me group
@@ -1101,9 +1103,9 @@ comp_supported() { [[ "$1" != mango || "$DISTRO" == arch || "$DISTRO" == other ]
 # comp_config NAME: the user config file '$APP_ID install NAME' adds its block to.
 comp_config() {
   case "$1" in
-  hyprland) echo "$HOME/.config/hypr/$(hypr_entry)" ;;
-  niri) echo "$HOME/.config/niri/config.kdl" ;;
-  mango) echo "$HOME/.config/mango/config.conf" ;;
+  hyprland) echo "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/$(hypr_entry)" ;;
+  niri) echo "${XDG_CONFIG_HOME:-$HOME/.config}/niri/config.kdl" ;;
+  mango) echo "${XDG_CONFIG_HOME:-$HOME/.config}/mango/config.conf" ;;
   esac
 }
 
@@ -1174,6 +1176,10 @@ compositor_menu() {
 choose_login() {
   local explicit="$WITH_SDDM"
   WITH_SDDM="${WITH_SDDM:-0}"
+  if [[ "$DM_STATE" == enabled && "$DM" != sddm && "$WITH_SDDM" == 1 ]]; then
+    warn "Keeping the enabled $DM login manager. Skipping SDDM."
+    WITH_SDDM=0
+  fi
   if [[ "$DM_STATE" == unknown ]]; then
     info "Login manager: $DM found; without systemd whether it starts at boot is not checked."
     return 0
@@ -1253,7 +1259,7 @@ login_menu() {
 # === Package list (backend/pkg/deps/packages.tsv) ===
 load_deps() {
   local local_tsv="$SRC_DIR/$DEPS_PATH"
-  if DEPS_TSV="$(curl -fsSL "$RAW_BASE/$DEPS_PATH" 2>/dev/null)" && [[ -n "$DEPS_TSV" ]]; then
+  if DEPS_TSV="$(curl -fsSL --connect-timeout 10 --max-time 45 --retry 2 "$RAW_BASE/$DEPS_PATH" 2>/dev/null)" && [[ -n "$DEPS_TSV" ]]; then
     return
   fi
   if [[ -r "$local_tsv" ]]; then
@@ -1277,17 +1283,20 @@ deps_column() {
 # deps_for COLUMN: package names of every row whose need is wanted. Plain
 # bash: a minimal system may not have awk yet.
 deps_for() {
-  local col="$1" wanted="|build|required|standard|${COMPOSITOR:-hyprland}|" line f p
+  local col="$1" wanted="|build|required|${COMPOSITOR:-hyprland}|" line f p
+  [[ "$MINIMAL" == 1 ]] || wanted+="standard|"
   [[ "$WITH_VOICE" == 1 ]] && wanted+="voice|"
   [[ "$WITH_DEPTH" == 1 ]] && wanted+="depth|"
   [[ "$WITH_SDDM" == 1 ]] && wanted+="sddm|"
+  [[ ${2:-} == tools ]] && wanted="|tools|"
   while IFS= read -r line; do
     [[ -z "$line" || "$line" == "#"* ]] && continue
     IFS=$'\t' read -ra f <<<"$line"
     ((${#f[@]} >= 6 && col >= 1 && col <= ${#f[@]})) || continue
-    [[ "$wanted" == *"|${f[1]}|"* && "${f[col - 1]}" != "-" ]] || continue
+    [[ "${f[col - 1]}" != "-" ]] || continue
+    [[ "$wanted" == *"|${f[1]}|"* || ( ${2:-} != tools && " kitty fontconfig jq xdg-utils wl-clipboard portal-gtk " == *" ${f[0]} "* ) ]] || continue
     for p in ${f[col - 1]}; do printf '%s\n' "$p"; done
-  done <<<"$DEPS_TSV"
+  done < <(printf '%s\n' "$DEPS_TSV")
 }
 
 # The source builders (scripts/deps/<name>.sh) by package name: a package a
@@ -1303,7 +1312,7 @@ plan_src() {
   SRC_BUILDS+=("$1")
 }
 
-# plan_flatpak ID: a Flathub app (per user), and flatpak itself if missing.
+# plan_flatpak ID: a Flathub app (per user).
 plan_flatpak() {
   [[ " ${FLATPAKS[*]} " == *" $1 "* ]] && return 0
   [[ -d "/var/lib/flatpak/app/$1" || -d "$HOME/.local/share/flatpak/app/$1" ]] && return 0
@@ -1315,6 +1324,7 @@ plan_flatpak() {
 # stops at a "remove X?" question; with --force it is installed and the
 # rival replaced (REPLACES, shown in the plan).
 clash_rivals() {
+  local -x LC_ALL=C
   case "$DISTRO:$1" in
   arch:power-profiles-daemon) pacman -Qq tlp tuned tuned-ppd auto-cpufreq 2>/dev/null ;;
   arch:pipewire-pulse) pacman -Qq pulseaudio 2>/dev/null ;;
@@ -1346,6 +1356,7 @@ keep_pkg() {
 
 # dpkg_installed NAME...: the installed ones among NAMEs.
 dpkg_installed() {
+  local -x LC_ALL=C
   local name status
   while read -r name status; do
     [[ "$status" == ii* ]] && printf '%s\n' "$name"
@@ -1355,6 +1366,7 @@ dpkg_installed() {
 
 # not_installed NAME...: the NAMEs this system does not have yet.
 not_installed() {
+  local -x LC_ALL=C
   (($# > 0)) || return 0
   case "$DISTRO" in
   arch) pacman -T "$@" 2>/dev/null || true ;;
@@ -1377,6 +1389,7 @@ not_installed() {
 # every NAME when that cannot be told (no package index yet): the install
 # step asks again after refreshing it.
 available() {
+  local -x LC_ALL=C
   (($# > 0)) || return 0
   local known="" p line name
   case "$DISTRO" in
@@ -1412,8 +1425,8 @@ available() {
   return 0
 }
 
-# split_available NAME...: PKGS = the available NAMEs; the others go to the
-# AUR (Arch, with a helper), a source build, or UNAVAILABLE.
+# Only use packages from configured repositories. A stale package index
+# must never turn a system package into an unreviewed AUR build.
 split_available() {
   local p have
   PKGS=()
@@ -1422,8 +1435,6 @@ split_available() {
   for p in "$@"; do
     if [[ "$have" == *" $p "* ]]; then
       PKGS+=("$p")
-    elif [[ "$DISTRO" == arch && "$USE_AUR" == 1 ]]; then
-      AUR_PKGS+=("$p")
     elif [[ "$SRC_FOR_PKG" == *" $p "* ]]; then
       plan_src "$p"
     else
@@ -1433,11 +1444,11 @@ split_available() {
 }
 
 plan_packages() {
-  local p all=() repo=() aur=()
+  local p all=() repo=()
   mapfile -t all < <(deps_for "$(deps_column)")
   for p in "${all[@]}"; do
     case "$p" in
-    aur:*) [[ "$USE_AUR" == 1 ]] && aur+=("${p#aur:}") ;;
+    aur:*) continue ;; # older catalogs
     src:*) plan_src "${p#src:}" ;;
     flatpak:*) plan_flatpak "${p#flatpak:}" ;;
     *) keep_pkg "$p" && repo+=("$p") ;;
@@ -1449,43 +1460,41 @@ plan_packages() {
       repo+=(pipewire-jack)
     fi
   fi
-  [[ ${#FLATPAKS[@]} -gt 0 ]] && ! has_cmd flatpak && repo+=(flatpak)
+  if [[ "$WITH_TOOLS" == 1 ]]; then
+    while read -r p; do
+      case "$p" in
+      flatpak:*) plan_flatpak "${p#flatpak:}" ;;
+      *) TOOL_PKGS+=("$p") ;;
+      esac
+    done < <(deps_for "$(deps_column)" tools)
+    [[ ${#FLATPAKS[@]} -gt 0 ]] && ! has_cmd flatpak && TOOL_PKGS+=(flatpak)
+    mapfile -t TOOL_PKGS < <(not_installed "${TOOL_PKGS[@]}" | sort -u)
+  fi
+  if [[ "$DISTRO" == arch && "$USE_AUR" == 1 ]]; then
+    if has_cmd paru && paru --version >/dev/null 2>&1; then AUR_HELPER=paru
+    elif has_cmd yay && yay --version >/dev/null 2>&1; then AUR_HELPER=yay
+    else AUR_HELPER="yay (bootstrapped from the AUR)"
+    fi
+    repo+=(base-devel git)
+  fi
   mapfile -t repo < <(not_installed "${repo[@]}" | sort -u)
   # Fedora: the COPR is enabled at install time, so its packages cannot be
   # looked up yet; dnf skips the unavailable ones (see verify_core).
   if [[ "$DISTRO" == fedora ]]; then PKGS=("${repo[@]}"); else split_available "${repo[@]}"; fi
-  [[ ${#aur[@]} -gt 0 ]] && mapfile -t aur < <(pacman -T "${aur[@]}" 2>/dev/null || true)
-  AUR_PKGS+=("${aur[@]}")
-  # The Phosphor font can also come from a user-level copy.
-  if [[ " ${AUR_PKGS[*]} " == *" ttf-phosphor-icons "* ]] && has_phosphor; then
-    AUR_PKGS=("${AUR_PKGS[@]/ttf-phosphor-icons/}")
-  fi
-  mapfile -t AUR_PKGS < <(printf '%s\n' "${AUR_PKGS[@]}" | grep . | sort -u || true)
-  if [[ ${#AUR_PKGS[@]} -gt 0 ]]; then
-    if has_cmd paru; then
-      AUR_HELPER=paru
-    elif has_cmd yay; then
-      AUR_HELPER=yay
-    else
-      AUR_HELPER="yay (bootstrapped from the AUR)"
-      mapfile -t PKGS < <({
-        printf '%s\n' "${PKGS[@]}"
-        pacman -T base-devel git 2>/dev/null || true
-      } | grep . | sort -u)
-    fi
-  fi
 }
 
 plan_services() {
   SERVICES=()
   has_systemd || return 0
   local other=""
-  for other in iwd systemd-networkd connman; do
-    systemctl is-active --quiet "$other" 2>/dev/null && break
-    other=""
-  done
-  [[ -z "$other" ]] && ! systemctl is-enabled --quiet NetworkManager 2>/dev/null && SERVICES+=(NetworkManager)
-  systemctl is-enabled --quiet bluetooth 2>/dev/null || SERVICES+=(bluetooth)
+  if [[ "$MINIMAL" == 0 ]]; then
+    for other in iwd systemd-networkd connman; do
+      systemctl is-active --quiet "$other" 2>/dev/null && break
+      other=""
+    done
+    [[ -z "$other" ]] && ! systemctl is-enabled --quiet NetworkManager 2>/dev/null && SERVICES+=(NetworkManager)
+    systemctl is-enabled --quiet bluetooth 2>/dev/null || SERVICES+=(bluetooth)
+  fi
   [[ "$WITH_SDDM" == 1 && "$DM_STATE" != enabled ]] && SERVICES+=(sddm)
   [[ -n "$DM_ENABLE" ]] && SERVICES+=("$DM_ENABLE")
   return 0
@@ -1494,7 +1503,7 @@ plan_services() {
 on_path() { case ":$PATH:" in *":$BIN_DIR:"* | *":${BIN_DIR%/}:"*) return 0 ;; esac; return 1; }
 
 make_plan() {
-  PKGS=() AUR_PKGS=() AUR_HELPER="" UNAVAILABLE=() SRC_BUILDS=() REPLACES=() FLATPAKS=()
+  PKGS=() TOOL_PKGS=() AUR_HELPER="" UNAVAILABLE=() SRC_BUILDS=() REPLACES=() FLATPAKS=()
   if [[ "$INSTALL_DEPS" == 1 ]]; then
     case "$DISTRO" in
     arch | fedora | suse | debian) plan_packages ;;
@@ -1505,7 +1514,7 @@ make_plan() {
     [[ " $(id -nG "$(id -un)" 2>/dev/null) " == *" input "* ]] || ADD_INPUT_GROUP=1
   fi
   LINK_BINS=0
-  if [[ "$BIN_DIR" != "$SYS_BIN" ]] && { ! on_path || [[ -e "$SYS_BIN/$APP_ID" ]]; }; then LINK_BINS=1; fi
+  if [[ "$INSTALL_DEPS" == 1 && "$BIN_DIR" != "$SYS_BIN" ]] && { ! on_path || [[ -e "$SYS_BIN/$APP_ID" ]]; }; then LINK_BINS=1; fi
   if [[ -d "$SRC_DIR/.git" || -f "$SRC_DIR/.git" ]]; then REPO_ACTION="update"; else REPO_ACTION="clone"; fi
 }
 
@@ -1577,7 +1586,8 @@ show_plan() {
         ui_box_kv "Packages" "$C_BOLD${#PKGS[@]}$C_OFF to install with $via (sudo)"
         indented_list "${PKGS[*]}"
       fi
-      [[ ${#AUR_PKGS[@]} -gt 0 ]] && ui_box_kv "AUR" "${AUR_PKGS[*]} via $AUR_HELPER"
+      [[ -n "$AUR_HELPER" ]] && ui_box_kv "AUR" "$AUR_HELPER for Extras"
+      [[ ${#TOOL_PKGS[@]} -gt 0 ]] && ui_box_kv "Tools" "${TOOL_PKGS[*]} (optional)"
       [[ ${#FLATPAKS[@]} -gt 0 ]] && ui_box_kv "Flathub" "${FLATPAKS[*]} (per user)"
       [[ ${#SRC_BUILDS[@]} -gt 0 ]] && ui_box_kv "From source" "${SRC_BUILDS[*]} (not packaged here; built after the sources are fetched)"
       for r in "${REPLACES[@]}"; do ui_box_kv "Replaces" "${r%%>*} by ${r#*>} (--force)" "$C_YELLOW"; done
@@ -1585,7 +1595,6 @@ show_plan() {
         ui_box_kv "Unavailable" "not packaged for $DISTRO_NAME, left out: ${UNAVAILABLE[*]} ('$APP_ID doctor' names what each one does)" "$C_YELLOW"
       [[ " ${UNAVAILABLE[*]} " == *" $(comp_pkg "$COMPOSITOR") "* ]] && ! has_cmd "$(comp_bin "$COMPOSITOR")" &&
         ui_box_kv "Note" "$(comp_name "$COMPOSITOR") itself is not packaged here: install it yourself first, or pick another compositor" "$C_RED"
-      [[ "$DISTRO" != arch ]] && ! has_phosphor && ui_box_kv "Fonts" "Phosphor icons into ~/.local/share/fonts"
       [[ "$DISTRO" == fedora && "$COMPOSITOR" == niri ]] &&
         ui_box_kv "Note" "if dnf cannot find niri or xwayland-satellite: sudo dnf copr enable yalter/niri, then re-run" "$C_YELLOW"
       ;;
@@ -1670,12 +1679,83 @@ refresh_keyring() {
   RUN_SOFT=1 run "Refreshing the signing keys (${keys[*]})" "" retry sudo pacman -Sy --needed --noconfirm "${keys[@]}" || true
 }
 
+# Read major.minor only. Packages may include epochs and revision suffixes.
+candidate_version() {
+  local -x LC_ALL=C
+  case "$DISTRO" in
+  arch) pacman -Si "$1" | sed -nE 's/^Version[[:space:]]*:[[:space:]]*//p' ;;
+  debian) apt-cache policy "$1" | sed -nE 's/^[[:space:]]*Candidate: //p' ;;
+  suse) zypper --no-refresh -q info "$1" | sed -nE 's/^Version[[:space:]]*:[[:space:]]*//p' ;;
+  fedora) dnf -q repoquery --available --latest-limit=1 --queryformat '%{version}' "$1" ;;
+  esac
+}
+
+preflight_versions() {
+  [[ "$DRY_RUN" == 0 ]] || return 0
+  local id min pkg bin v major minor
+  while read -r _ id min; do
+    case "$id" in
+    "$COMPOSITOR") bin="$(comp_bin "$id")" pkg="$(comp_pkg "$id")" ;;
+    matugen) bin=matugen pkg=matugen ;;
+    quickshell) bin=qs pkg=quickshell ;;
+    qt6-base)
+      bin=""
+      case "$DISTRO" in
+      debian) pkg=libqt6core6t64 ;;
+      fedora) pkg=qt6-qtbase ;;
+      suse) pkg=libQt6Core6 ;;
+      *) pkg=qt6-base ;;
+      esac ;;
+    *) continue ;;
+    esac
+    if [[ -n "$bin" ]] && has_cmd "$bin"; then
+      v="$("$bin" --version 2>/dev/null || true)"
+    elif [[ " ${SRC_BUILDS[*]} " == *" $id "* ]]; then
+      continue
+    else
+      v="$(candidate_version "$pkg" 2>/dev/null || true)"
+      if [[ "$id" == "$COMPOSITOR" && ( " ${UNAVAILABLE[*]} " == *" $pkg "* || -z "$v" || "$v" == "(none)" ) ]]; then
+        die "$pkg is unavailable on $DISTRO_NAME." "Install $id >= $min first or select another supported compositor."
+      fi
+    fi
+    if [[ "$v" =~ ([0-9]+)\.([0-9]+) ]]; then
+      major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
+      if ((10#$major < 10#${min%.*} || (10#$major == 10#${min%.*} && 10#$minor < 10#${min#*.}))); then
+        die "$id $major.$minor is too old for $DISPLAY_NAME (requires >= $min)." "Upgrade $id first or choose another compatible setup."
+      fi
+    fi
+  done < <(printf '%s\n' "$DEPS_TSV" | grep '^#min ')
+}
+
+check_resources() {
+  local path free
+  if has_cmd df; then
+    for path in / "$HOME"; do
+      free="$(df -Pk "$path" 2>/dev/null | tail -1 | tr -s ' ' | cut -d' ' -f4 || true)"
+      if [[ "$free" =~ ^[0-9]+$ ]] && (( free < 6*1024*1024 )); then
+        warn "$path has less than 6 GiB free. Check space for packages, downloads and the Go build."
+      fi
+    done
+  fi
+  if [[ -r /proc/meminfo ]]; then
+    read -r _ free _ < /proc/meminfo
+    ((free >= 4*1024*1024)) || warn "Less than 4 GiB RAM. Check swap before building from source."
+  fi
+  if has_systemd && [[ ! -e /dev/dri/card0 && ! -e /dev/dri/card1 ]]; then
+    warn "No DRM card detected. Check the kernel graphics driver and firmware before rebooting."
+  fi
+  return 0
+}
+
 install_packages() {
   local hint
   case "$DISTRO" in
   arch)
     wait_pacman_lock
-    [[ ${#PKGS[@]} -gt 0 || "$FORCE" == 1 ]] && refresh_keyring
+    if [[ ${#PKGS[@]} -gt 0 || ${#TOOL_PKGS[@]} -gt 0 || ${#UNAVAILABLE[@]} -gt 0 || "$FORCE" == 1 ]]; then
+      refresh_keyring
+    fi
+    recheck_available
     hint="Fix the pacman error above, $CONFLICT_HINT"
     local force=()
     # --ask=4 answers "yes" to pacman's "X conflicts with Y. Remove Y?".
@@ -1688,7 +1768,7 @@ install_packages() {
     elif [[ ${#PKGS[@]} -gt 0 ]]; then
       run "Installing ${#PKGS[@]} packages (pacman)" "$hint" \
         retry sudo pacman -Syu --needed --noconfirm "${force[@]}" "${PKGS[@]}"
-    elif [[ "$FORCE" == 1 ]]; then
+    elif [[ "$FORCE" == 1 || ${#TOOL_PKGS[@]} -gt 0 ]]; then
       run "Upgrading the system (pacman)" "$hint" retry sudo pacman -Syu --noconfirm "${force[@]}"
     fi
     install_aur
@@ -1699,6 +1779,7 @@ install_packages() {
     [[ "$DRY_RUN" == 1 ]] || dnf copr --help >/dev/null 2>&1 ||
       run "Installing the dnf COPR plugin" "" retry sudo dnf install -y 'dnf-command(copr)'
     run "Enabling COPR $FEDORA_COPR" "" retry sudo dnf copr enable -y "$FEDORA_COPR"
+    preflight_versions
     [[ "$FORCE" == 1 ]] && run "Upgrading the system (dnf)" "$hint" retry sudo dnf upgrade --refresh -y --allowerasing
     if [[ ${#PKGS[@]} -gt 0 ]]; then
       local skip=--skip-unavailable force=()
@@ -1712,13 +1793,13 @@ install_packages() {
     hint="Fix the zypper error above, $CONFLICT_HINT"
     local zyp=(sudo env ZYPP_LOCK_TIMEOUT=300 zypper --non-interactive)
     run "Refreshing the repositories (zypper)" "Check your connection." retry "${zyp[@]}" refresh
+    recheck_available
     if [[ "$FORCE" == 1 ]]; then
       # Tumbleweed upgrades with dup; Leap with update.
       local up=update
       grep -qs tumbleweed "$OS_RELEASE" && up=dup
       run "Upgrading the system (zypper $up)" "$hint" retry "${zyp[@]}" "$up" --auto-agree-with-licenses
     fi
-    recheck_available
     if [[ ${#PKGS[@]} -gt 0 ]]; then
       local force=()
       [[ "$FORCE" == 1 ]] && force=(--force-resolution)
@@ -1730,31 +1811,31 @@ install_packages() {
     hint="Fix the apt error above, $CONFLICT_HINT"
     local apt=(sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -y)
     run "Refreshing the package lists (apt)" "Check your connection." retry "${apt[@]}" update
+    recheck_available
     if [[ "$FORCE" == 1 ]]; then
       run "Repairing broken packages (apt)" "$hint" "${apt[@]}" --fix-broken install
       run "Upgrading the system (apt)" "$hint" retry "${apt[@]}" full-upgrade
     fi
-    recheck_available
     if [[ ${#PKGS[@]} -gt 0 ]]; then
       run "Installing ${#PKGS[@]} packages (apt)" "$hint" retry "${apt[@]}" install "${PKGS[@]}"
     fi
     ;;
   esac
   verify_core
+  install_tools
 }
 
-# recheck_available: the plan may have run without a package index (a fresh
-# system); now that it is refreshed, drop what this release does not carry.
+# Rebuild from the complete catalog after refresh, including previously
+# unavailable packages and packages queued for a source build.
 recheck_available() {
-  [[ "$DRY_RUN" == 1 || ${#PKGS[@]} -eq 0 ]] && return 0
-  local before=("${PKGS[@]}") n=${#UNAVAILABLE[@]}
-  split_available "${before[@]}"
-  ((${#UNAVAILABLE[@]} > n)) && warn "Not packaged for $DISTRO_NAME, skipped: ${UNAVAILABLE[*]:n}"
-  return 0
+  [[ "$DRY_RUN" == 1 ]] && return 0
+  make_plan
+  [[ ${#UNAVAILABLE[@]} == 0 ]] || warn "Not packaged for $DISTRO_NAME: ${UNAVAILABLE[*]}"
+  preflight_versions
 }
 
 # verify_core: what the shell cannot start without, after the packages. A
-# missing Quickshell or matugen (dnf skipped it, the AUR was off) is built.
+# missing Quickshell or matugen is built from source.
 verify_core() {
   [[ "$DRY_RUN" == 1 ]] && return 0
   has_cmd qs || plan_src quickshell
@@ -1792,55 +1873,48 @@ install_flatpaks() {
     retry flatpak install --user -y --noninteractive flathub "${FLATPAKS[@]}"
 }
 
-# install_aur: the AUR part of the plan. The AUR (or the sources its
-# packages download) can be down and a build can fail: that never ends the
-# install. What the AUR would have given has fallbacks further on: the
-# Phosphor font per user (install_phosphor), Quickshell and matugen from
-# source (verify_core); the summary names what failed.
+# The helper belongs to Extras. Its setup never depends on missing fonts.
 install_aur() {
-  [[ ${#AUR_PKGS[@]} -gt 0 ]] || return 0
-  local hint="Retry later: re-run the installer (or --no-aur to leave the AUR out)."
-  if [[ "$AUR_HELPER" == yay* ]] && ! has_cmd yay && ! has_cmd paru; then
-    if ! RUN_SOFT=1 run "Bootstrapping yay (AUR helper)" "$hint" bootstrap_yay; then
-      FAILED+=("AUR helper (yay)")
-      warn "Without an AUR helper these are left out: ${AUR_PKGS[*]}"
-      return 0
-    fi
+  [[ "$USE_AUR" == 1 ]] || return 0
+  if [[ "$DRY_RUN" == 1 ]]; then
+    [[ "$AUR_HELPER" == yay\ * ]] || return 0
+  elif paru --version >/dev/null 2>&1 || yay --version >/dev/null 2>&1; then
+    return 0
   fi
-  local helper=paru
-  has_cmd paru || helper=yay
-  run_optional "AUR: ${AUR_PKGS[*]}" "Installing from the AUR: ${AUR_PKGS[*]}" "$hint" \
-    retry "$helper" -S --needed --noconfirm "${AUR_PKGS[@]}"
+  run_optional "AUR helper (yay)" "Bootstrapping yay (AUR helper)" \
+    "AUR apps will be unavailable. Re-run the installer to retry." retry bootstrap_yay
 }
 
-bootstrap_yay() {
-  local dir
-  dir="$(mktemp -d)"
-  git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$dir" &&
-    (cd "$dir" && makepkg -si --noconfirm)
-  local rc=$?
-  rm -rf "$dir"
-  return $rc
-}
+# makepkg -i uses sudo -k even with --noconfirm. Never let a background
+# spinner hide a password prompt. Only pacman needs elevated privileges.
+bootstrap_yay() (
+  local dir packages=()
+  dir="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$dir"' EXIT
+  GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=100 -c http.lowSpeedTime=45 clone --depth 1 https://aur.archlinux.org/yay-bin.git "$dir" || return 1
+  cd "$dir" || return 1
+  PKGDEST="$dir" makepkg --noconfirm || return 1
+  shopt -s nullglob
+  local file
+  for file in "$dir"/yay-bin-[0-9]*.pkg.tar*; do
+    [[ "$file" == *.sig ]] || packages+=("$file")
+  done
+  [[ ${#packages[@]} == 1 ]] || { echo "Expected one yay-bin package"; return 1; }
+  sudo -n pacman -U --needed --noconfirm -- "${packages[0]}" && yay --version
+)
 
-# Phosphor icon font: no package on Fedora (and no AUR with --no-aur), so it
-# goes to the user's font dir.
-install_phosphor() {
-  has_phosphor && return 0
-  run_optional "icon font" "Installing the Phosphor icon font (per user)" "Icons stay blank without it; re-run the installer later." phosphor_user_font
-}
-
-phosphor_user_font() {
-  local tmp font_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/phosphor"
-  tmp="$(mktemp -d)"
-  curl -fsSL "https://github.com/phosphor-icons/web/archive/refs/tags/v${PHOSPHOR_VERSION}.zip" -o "$tmp/phosphor.zip" &&
-    unzip -q "$tmp/phosphor.zip" -d "$tmp" &&
-    mkdir -p "$font_dir" &&
-    find "$tmp" -name "Phosphor*.ttf" -exec cp {} "$font_dir/" \; &&
-    { ! has_cmd fc-cache || fc-cache -f "$font_dir"; }
-  local rc=$?
-  rm -rf "$tmp"
-  return $rc
+install_tools() {
+  [[ ${#TOOL_PKGS[@]} -gt 0 ]] || return 0
+  local cmd=() pkg
+  case "$DISTRO" in
+  arch) cmd=(pacman -S --needed --noconfirm) ;;
+  debian) cmd=(env DEBIAN_FRONTEND=noninteractive apt-get -y install) ;;
+  fedora) cmd=(dnf install -y) ;;
+  suse) cmd=(zypper --non-interactive install --auto-agree-with-licenses) ;;
+  esac
+  for pkg in "${TOOL_PKGS[@]}"; do
+    run_optional "$pkg" "Installing optional $pkg" "" sudo "${cmd[@]}" "$pkg"
+  done
 }
 
 configure_system() {
@@ -1869,11 +1943,15 @@ add_input_group() {
   sudo usermod -aG input "$(id -un)"
 }
 
-# Only called when $SRC_DIR did not exist, so a partial clone can go.
-clone_repo() {
-  rm -rf "$SRC_DIR"
-  git clone ${BRANCH:+--branch "$BRANCH"} "$REPO_URL" "$SRC_DIR"
-}
+# Publish a complete checkout only. A signal leaves the destination free
+# for a retry, and we never delete a directory that appeared meanwhile.
+clone_repo() (
+  local staging
+  staging="$(mktemp -d "$SRC_DIR.clone.XXXXXXXX")" || return 1
+  trap 'rm -rf -- "$staging"' EXIT
+  git clone ${BRANCH:+--branch "$BRANCH"} -- "$REPO_URL" "$staging" &&
+    mv -Tn -- "$staging" "$SRC_DIR" && [[ ! -e "$staging" ]]
+)
 
 # === Update channels ===
 # stable follows the X.Y.Z release tags, beta the X.Y.Z-beta.N tags and any
@@ -2127,11 +2205,11 @@ build_backend() {
     return
   fi
   if [[ "$DRY_RUN" == 0 && -d "$SRC_DIR/backend/cmd/$DAEMON_ID" && ! -x "$SRC_DIR/$DAEMON_ID" ]]; then
-    run "Building $DAEMON_ID" "" bash -c "cd '$SRC_DIR/backend' && go build -o '../$DAEMON_ID' './cmd/$DAEMON_ID'"
+    run "Building $DAEMON_ID" "" go build -C "$SRC_DIR/backend" -o "../$DAEMON_ID" "./cmd/$DAEMON_ID"
   fi
 }
 
-# Latest release assets <bin>-linux-<arch>, checked against SHA256SUMS, into
+# Matching release assets <bin>-linux-<arch>, checked against SHA256SUMS, into
 # the checkout (where a build would have put them).
 download_release() {
   local arch base b
@@ -2143,22 +2221,32 @@ download_release() {
     return 1
     ;;
   esac
-  # The release the checkout is on (tag channels), else the latest one. A
-  # tag without release assets (only tags without a leading v get them, see
-  # .github/workflows/release.yml) fails: another release's binaries would
-  # not match the checked-out sources.
-  base="${REPO_URL%.git}/releases/latest/download"
-  [[ -z "$RELEASE_TAG" ]] || base="${REPO_URL%.git}/releases/download/$RELEASE_TAG"
+  # Never mix a branch checkout with another release's daemon.
+  local tag="$RELEASE_TAG"
+  if [[ -z "$tag" ]]; then
+    tag="$(git -C "$SRC_DIR" describe --tags --exact-match HEAD 2>/dev/null)" || tag=""
+  fi
+  local commit status
+  if ! version_key "$tag" >/dev/null ||
+    ! commit="$(git -C "$SRC_DIR" rev-parse --verify "refs/tags/$tag^{commit}")" ||
+    [[ "$commit" != "$(git -C "$SRC_DIR" rev-parse HEAD)" ]] ||
+    ! status="$(git -C "$SRC_DIR" status --porcelain --untracked-files=no)" || [[ -n "$status" ]]; then
+    echo "No matching clean release checkout. Install Go and make to build these sources."
+    return 1
+  fi
+  base="${REPO_URL%.git}/releases/download/$tag"
   if ! curl -fsSL "$base/SHA256SUMS" -o "$SRC_DIR/.SHA256SUMS"; then
-    [[ -z "$RELEASE_TAG" ]] || echo "release $RELEASE_TAG has no prebuilt binaries; build it from source (Go 1.21+ and make)"
+    echo "release $tag has no prebuilt binaries; build it from source (Go 1.21+ and make)"
     return 1
   fi
   for b in "$APP_ID" "$DAEMON_ID"; do
     curl -fsSL "$base/$b-linux-$arch" -o "$SRC_DIR/$b-linux-$arch" || return 1
   done
-  (cd "$SRC_DIR" && grep -E " ($APP_ID|$DAEMON_ID)-linux-$arch\$" .SHA256SUMS | sha256sum --check --strict) || return 1
   for b in "$APP_ID" "$DAEMON_ID"; do
-    mv -f "$SRC_DIR/$b-linux-$arch" "$SRC_DIR/$b" && chmod 755 "$SRC_DIR/$b"
+    (cd "$SRC_DIR" && grep -E "^[[:xdigit:]]{64}  $b-linux-$arch\$" .SHA256SUMS | sha256sum --check --strict) || return 1
+  done
+  for b in "$APP_ID" "$DAEMON_ID"; do
+    mv -f "$SRC_DIR/$b-linux-$arch" "$SRC_DIR/$b" && chmod 755 "$SRC_DIR/$b" || return 1
   done
   rm -f "$SRC_DIR/.SHA256SUMS"
 }
@@ -2173,7 +2261,7 @@ install_binaries() {
   local b built target bins=("$APP_ID" "$DAEMON_ID")
   # A dry run built nothing: it shows the steps for both binaries.
   [[ "$DRY_RUN" == 1 ]] || mapfile -t bins < <(installed_bins)
-  [[ ${#bins[@]} -gt 0 ]] || die "The build produced no binaries in $SRC_DIR."
+  [[ ${#bins[@]} == 2 ]] || die "The build must produce both $APP_ID and $DAEMON_ID in $SRC_DIR."
   if [[ "$DRY_RUN" == 0 ]]; then
     mkdir -p "$BIN_DIR" 2>/dev/null || true
   elif [[ ! -d "$BIN_DIR" ]]; then
@@ -2282,18 +2370,26 @@ legacy_hypr_block() {
 compositor_setup() {
   local name
   name="$(comp_name "$COMPOSITOR")"
-  write_file "$DATA_DIR/compositor" "$COMPOSITOR"$'\n'
-  [[ "$COMP_CONFIG" == 1 ]] || return 0
+  if [[ "$COMP_CONFIG" == 0 ]]; then write_file "$DATA_DIR/compositor" "$COMPOSITOR"$'\n'; return; fi
   # A config that still loads the legacy shell is switched by the binary's
   # first start, once the new generated config exists (backend/pkg/migrate).
   if [[ "$COMPOSITOR" == hyprland ]] && legacy_hypr_block; then
     info "Your Hyprland config loads ${LEGACY_ID^}; the first start of '$APP_ID' switches it over (.pre-$APP_ID backups)."
+    write_file "$DATA_DIR/compositor" "$COMPOSITOR"$'\n'
     LEGACY_PENDING=1
     return 0
   fi
   logged "$BIN_DIR/$APP_ID" install "$COMPOSITOR" || die "'$APP_ID install $COMPOSITOR' failed." "See $LOG_FILE"
+  write_file "$DATA_DIR/compositor" "$COMPOSITOR"$'\n'
   if [[ "$COMPOSITOR" == hyprland ]]; then
-    hyprland_bootstrap
+    # Releases predating the CLI bootstrap need startup files on first login.
+    if [[ -n "$RELEASE_TAG" && ! -e "$DATA_DIR/hyprland.lua" && ! -e "$DATA_DIR/hyprland.conf" ]]; then
+      local bin="$BIN_DIR/$APP_ID" text
+      [[ "$bin" =~ ^/[A-Za-z0-9_@%+=:,./-]+$ ]] || die "This release needs a simple absolute --bin-dir."
+      printf -v text 'hl.on("hyprland.start", function() hl.exec_cmd("%s") end)\n' "$bin"
+      write_file "$DATA_DIR/hyprland.lua" "$text"
+      write_file "$DATA_DIR/hyprland.conf" "exec-once = $bin"$'\n'
+    fi
     run_optional "polkit fallback" "Fallback polkit agent line" "Add 'exec-once = $BIN_DIR/$APP_ID $POLKIT_FALLBACK' to your Hyprland config yourself." polkit_autostart
   fi
   done_or_would "$name config: $(tilde "$(comp_config "$COMPOSITOR")")" "add the $DISPLAY_NAME block to the $name config: $(tilde "$(comp_config "$COMPOSITOR")")"
@@ -2329,22 +2425,6 @@ exclusive_setup() {
 hypr_entry() {
   local dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
   if [[ -f "$dir/hyprland.lua" || ! -f "$dir/hyprland.conf" ]]; then echo hyprland.lua; else echo hyprland.conf; fi
-}
-
-# The block loads <data dir>/hyprland.{lua,conf}, which the shell generates
-# on its first start. Until then a stub that only starts the shell (absolute
-# path) keeps the first login error-free and brings the shell up.
-hyprland_bootstrap() {
-  local bin="$BIN_DIR/$APP_ID" note="Bootstrap written by the $DISPLAY_NAME installer; replaced on the first start." text
-  if [[ ! -e "$DATA_DIR/hyprland.lua" ]]; then
-    printf -v text -- '-- %s\nhl.on("hyprland.start", function()\n    hl.exec_cmd("%s")\nend)\n' "$note" "$bin"
-    write_file "$DATA_DIR/hyprland.lua" "$text"
-  fi
-  if [[ ! -e "$DATA_DIR/hyprland.conf" ]]; then
-    printf -v text '# %s\nexec-once = %s\n' "$note" "$bin"
-    write_file "$DATA_DIR/hyprland.conf" "$text"
-  fi
-  return 0
 }
 
 # The shell registers its own polkit agent; whichever agent starts first
@@ -2447,6 +2527,7 @@ optional_features() {
 run_doctor() {
   step "Checking the result"
   local args=() features=()
+  [[ "$WITH_TOOLS" == 1 ]] && features+=(tools)
   [[ "$WITH_VOICE" == 1 ]] && features+=(voice)
   [[ "$WITH_DEPTH" == 1 ]] && features+=(depth)
   [[ "$WITH_SDDM" == 1 ]] && features+=(sddm)
@@ -2454,12 +2535,18 @@ run_doctor() {
     IFS=,
     echo "${features[*]}"
   )")
+  if [[ -z "$RELEASE_TAG" || -f "$SRC_DIR/backend/cmd/$APP_ID/doctor_runtime.go" ]]; then
+    [[ "$COMP_CONFIG" == 0 || "$LEGACY_PENDING" == 1 ]] && args+=(--no-config)
+    [[ "$MINIMAL" == 1 ]] && args+=(--minimal)
+    [[ "$USE_AUR" == 0 ]] && args+=(--no-aur)
+  fi
   if [[ "$DRY_RUN" == 1 ]]; then
     dry_line "$BIN_DIR/$APP_ID" doctor "${args[@]}"
     return 0
   fi
   local out
   out="$("$BIN_DIR/$APP_ID" doctor "${args[@]}" 2>&1)" || DOCTOR_FAILED=1
+  log "$out"
   [[ -z "$out" ]] || printf '%s\n' "$out" | sed 's/^/  /' >&2
 }
 
@@ -2545,7 +2632,9 @@ next_steps() {
   done_header
   ui_box_top "Next steps"
   ui_box_row ""
-  if in_session; then
+  if [[ "$DOCTOR_FAILED" == 1 ]]; then
+    numbered 1 "Resolve the checks below before logging into $name."
+  elif in_session; then
     numbered 1 "You are in $name already: run $C_PINK$APP_ID$C_OFF now."
     numbered 2 "From the next login on it starts with $name."
   elif [[ "$DM_STATE" != enabled ]] && login_ready; then
@@ -2590,6 +2679,7 @@ next_steps() {
 offer_reboot() {
   local default=n
   [[ "$REBOOT" == 0 || -z "$TTY" ]] && return 0
+  if needs_attention; then warn "Resolve the required checks before rebooting."; return 0; fi
   if [[ "$REBOOT" != 1 ]]; then
     [[ "$PREV_INSTALL" == 1 || "$ASSUME_YES" == 1 ]] && return 0
     in_session && return 0
@@ -2647,6 +2737,7 @@ main() {
   resolve_channel
   if [[ "$DRY_RUN" == 0 ]]; then
     mkdir -p "$LOG_DIR"
+    [[ ! -f "$LOG_FILE" ]] || mv -f "$LOG_FILE" "$LOG_FILE.previous"
     printf '# %s installer, %s\n' "$DISPLAY_NAME" "$(date)" >"$LOG_FILE"
   fi
   detect_tty
@@ -2685,18 +2776,20 @@ main() {
   show_plan
   confirm_plan
 
+  if [[ -e "$SRC_DIR" && "$REPO_ACTION" == clone ]]; then
+    die "$SRC_DIR exists but is not a git checkout." "Move it away or pass --dir."
+  fi
   if [[ "$INSTALL_DEPS" == 1 ]]; then
     step "Packages"
-    [[ ${#PKGS[@]} -gt 0 || ${#AUR_PKGS[@]} -gt 0 || ${#SRC_BUILDS[@]} -gt 0 || "$FORCE" == 1 ||
+    [[ ${#PKGS[@]} -gt 0 || ${#TOOL_PKGS[@]} -gt 0 || -n "$AUR_HELPER" || ${#UNAVAILABLE[@]} -gt 0 || ${#SRC_BUILDS[@]} -gt 0 || "$FORCE" == 1 ||
       " fedora suse debian " == *" $DISTRO "* ]] && need_sudo
-    install_packages
-    install_phosphor
-    install_flatpaks
-    if [[ ${#SERVICES[@]} -gt 0 || "$ADD_INPUT_GROUP" == 1 ]]; then
-      step "System"
-      need_sudo
-      configure_system
+    check_resources
+    if [[ "$DRY_RUN" == 0 && ! -e "$SRC_DIR" ]] && has_cmd git && has_cmd timeout; then
+      GIT_TERMINAL_PROMPT=0 timeout 25 git ls-remote --exit-code -- "$REPO_URL" HEAD >>"$LOG_FILE" 2>&1 ||
+        die "Cannot reach the source repository." "Check the git URL and connection. See $LOG_FILE."
     fi
+    install_packages
+    install_flatpaks
   fi
   # A dry run installed nothing: git comes with the packages step.
   if ! has_cmd git; then
@@ -2724,6 +2817,11 @@ main() {
   legacy_notes
   compositor_setup
   exclusive_setup
+  if [[ "$INSTALL_DEPS" == 1 && ( ${#SERVICES[@]} -gt 0 || "$ADD_INPUT_GROUP" == 1 ) ]]; then
+    step "System"
+    need_sudo
+    configure_system
+  fi
   if [[ "$WITH_VOICE$WITH_DEPTH$WITH_SDDM" == *1* ]]; then
     step "Optional features"
     optional_features

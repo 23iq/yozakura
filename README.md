@@ -108,14 +108,21 @@ so AI agents can drive the desktop too.
 
 ## Install
 
-One command on a fresh or existing Arch or Fedora system. Run it as your
-user; it asks for sudo once:
+Start from a booted system with working networking, graphics drivers, Bash,
+curl and a regular account with sudo access. Run this as that user.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/23iq/yozakura/main/install.sh | bash
 ```
 
-It installs the core only: the shell, one compositor and a login screen.
+On a **root-only Arch install**, boot into the installed system first.
+An optional [account preparation script](scripts/prepare-arch.sh) is available.
+Download it as a file, inspect it, then run `bash prepare-arch.sh` as root
+on a terminal. It confirms the account by name, upgrades Arch, installs
+sudo and curl, and grants that account full sudo access with a password.
+Log in as that user before running the installer above.
+
+The default install includes the shell, one compositor and desktop services.
 It asks which compositor you want (Hyprland, niri or Mango; `--compositor
 NAME` skips the question), shows the whole plan (distro, GPU, login manager,
 packages, services, files it touches) and asks once. Then it installs the
@@ -126,7 +133,11 @@ installs both to `~/.local/bin`, adds the Yozakura block to your compositor
 config and ends with `yozakura doctor`; it offers a reboot. On the first
 login the setup wizard opens by itself: apps, AI, voice, terminal prompt and
 the rest are chosen there. Everything the installer runs is logged to
-`~/.cache/yozakura/install.log`.
+`~/.cache/yozakura/install.log`. If interrupted, rerun the same command.
+The previous log is kept as `install.log.previous`. A partial clone stays
+outside the destination, and the installer checks installed packages again.
+If the destination already contains a non-Git directory, inspect it and
+use `--dir` to choose another location.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/23iq/yozakura/main/install.sh | bash -s -- --dry-run   # walk the whole flow, change nothing
@@ -141,8 +152,10 @@ curl -fsSL https://raw.githubusercontent.com/23iq/yozakura/main/install.sh | bas
 | `--no-voice` / `--no-depth` / `--no-sddm` | Turn a feature off |
 | `-y`, `--yes` | Do not ask; go with the plan (unattended installs) |
 | `--dry-run` | Walk the whole install (questions, plan, every step) showing what would run; changes nothing, no sudo |
-| `--no-deps` | Skip packages and services: only clone, build and install the binaries |
-| `--no-aur` | Arch: no AUR helper; the Phosphor icon font is installed per user instead |
+| `--minimal` | Core runtime, build tools, compositor, terminal and clipboard. No automatic SDDM, NetworkManager or Bluetooth setup |
+| `--with-tools` | Install OCR, Gradia, recording, audio tools, khal and tmux separately. An unavailable tool does not block the desktop |
+| `--no-deps` | Skip packages and services. The installer still sets up compositor files and tries to install the system helper for Extras |
+| `--no-aur` | Skip AUR helper setup on Arch. The shell and login screen use bundled Phosphor fonts |
 | `--compositor NAME` | `hyprland` (default), `niri` or `mango` (Arch only) |
 | `--exclusive` | Hyprland: Yozakura manages the whole Hyprland config (backup first; `yozakura install --restore` undoes it) |
 | `--no-compositor-config` (`--no-hyprland`) | Leave the compositor's config files alone |
@@ -161,14 +174,30 @@ with their scripts in `~/.local/src/yozakura/scripts/`.
 
 ### Per distribution
 
-- **Arch** (primary target): official repos with `pacman -Syu --needed`;
-  the Phosphor icon font comes from the AUR (`paru`/`yay` when present,
-  otherwise `yay-bin` is bootstrapped; `--no-aur` skips that). Packages that
-  clash with something you already run (power-profiles-daemon next to tlp or
-  tuned, pipewire-pulse next to PulseAudio, `-git` builds of quickshell or
-  Hyprland) are skipped.
-- **Fedora**: enables the `lionheartp/Hyprland` COPR (Hyprland, quickshell,
-  matugen, portals, hyprpolkitagent, kitty) and installs the rest with dnf.
+The installer checks the selected compositor before installing the desktop.
+Use Hyprland 0.56+ (Lua), niri 25.11+ (includes), or MangoWC on Arch.
+The runtime checks cover Quickshell 0.3+, Qt 6.8+ and matugen 4+.
+Check `backend/pkg/deps/packages.tsv` for the package names and version floors.
+The MangoWC generator targets the syntax tested with 0.19.17. It skips
+Hyprland-only layout commands. When several bindings handle the same lid
+event, the first one wins. The default locks the session on lid close.
+
+- **Arch** uses official repositories and a full pacman upgrade when
+  installing packages. Extras uses a working `paru` or `yay`. If both are
+  missing, the installer builds the AUR package `yay-bin` as your user
+  and installs it with pacman. If the AUR is down, the desktop can still
+  start. Rerun the installer to retry, or use `--no-aur`. A missing
+  official package never triggers an automatic AUR build.
+- **Fedora** uses dnf and enables the third-party
+  `lionheartp/Hyprland` COPR for the desktop stack.
+- **openSUSE** uses zypper with Tumbleweed package names.
+- **Debian and Ubuntu** use apt. The default Debian 13 repositories tested
+  had neither compositor. Ubuntu 26.04 offered Hyprland 0.53 and lacked
+  niri. On these releases, install a compatible compositor first.
+- Quickshell and matugen can be built or fetched separately where needed.
+  For a Quickshell source build, set `CMAKE_BUILD_PARALLEL_LEVEL=1` on
+  machines with little memory. Some Extras apps use native apt or zypper
+  packages, and others need Flatpak.
 - **NixOS**: use the flake. Its NixOS module installs the package and sets
   up the compositor (Hyprland with UWSM; niri and MangoWC as options),
   portals, polkit and its agent, PipeWire, Bluetooth, NetworkManager, UPower,
@@ -215,7 +244,9 @@ yozakura update     # update on your channel, rebuild and reinstall both binarie
 yozakura update --check            # installed version, channel and its target; changes nothing
 yozakura update channel [beta]     # show / save the update channel: stable, beta or git
 yozakura reload     # restart the shell on the new version
-yozakura doctor     # every dependency, what is missing and the command that installs it
+yozakura doctor     # check the desktop, configuration, QML runtime and session
+yozakura doctor --minimal --no-aur   # check a minimal setup without the AUR helper
+yozakura doctor --with sddm,tools    # include graphical boot and optional tools
 yozakura goodbye    # remove the binaries and the compositor blocks; asks about source and config
 ```
 
@@ -240,9 +271,9 @@ updates keep it where it is until a newer release is tagged, then move it to
 that release. To keep following `main`, run `yozakura update channel git`
 (or install with `--channel git`). Release tags are `X.Y.Z` /
 `X.Y.Z-beta.N` without a leading `v`: only those get release binaries (a
-`v` tag is still followed and built from source; where the installer cannot
-build, it takes the latest release's binaries instead). Nix installs update through their flake;
-channels do not apply there.
+`v` tag is still followed and built from source). A failed build can use
+prebuilt binaries only when the checkout is clean and its exact tag has
+matching release assets and checksums. Nix installs update through their flake.
 
 `yozakura install hyprland` adds one block to `~/.config/hypr/hyprland.lua`:
 

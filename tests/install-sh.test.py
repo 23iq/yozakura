@@ -58,19 +58,20 @@ STUBS = {
     "curl": "exit 22\n",
     "fc-list": "echo Phosphor\n",
     "paru": "exit 0\n",
+    "sleep": "exit 0\n",
 }
 ARCH_STUBS = {
     # -T lists every package as missing; -Q/-Qq find only STUB_INSTALLED;
     # -Slq (the sync database) is STUB_REPO, or nothing (= cannot tell).
     "pacman": (
-        'case "$1" in -T) shift; printf "%s\\n" "$@" ;;\n'
+        'case "$1" in -Si) echo "Version : 30.0" ;; -T) shift; printf "%s\\n" "$@" ;;\n'
         '-Q | -Qq) shift; r=1; for p in "$@"; do [[ " ${STUB_INSTALLED:-} " == *" $p "* ]] && echo "$p" && r=0; done; exit $r ;;\n'
         '-Slq) [[ -n "${STUB_REPO:-}" ]] && printf "%s\\n" $STUB_REPO ;;\nesac\n'
     ),
 }
 FEDORA_STUBS = {
-    "rpm": 'for p in "$@"; do [[ "$p" == -* ]] || echo "package $p is not installed"; done\n',
-    "dnf": '[[ "$1" == --version ]] && echo "dnf5 version 5.2"\nexit 0\n',
+    "rpm": '[[ "$LC_ALL" == C ]] || exit 1; for p in "$@"; do [[ "$p" == -* ]] || echo "package $p is not installed"; done\n',
+    "dnf": '[[ "$2" == repoquery ]] && echo 30.0; [[ "$1" == --version ]] && echo "dnf5 version 5.2"\nexit 0\n',
 }
 # apt: nothing installed; every package available but STUB_MISSING.
 DEBIAN_STUBS = {
@@ -80,8 +81,8 @@ DEBIAN_STUBS = {
         '  printf "%s %s\\n" "$p" "$st"; done; exit 1\n'
     ),
     "apt-cache": (
-        '[[ "$1" == policy ]] || exit 0; shift\n'
-        'for p in "$@"; do c=1.0; [[ " ${STUB_MISSING:-} " == *" $p "* ]] && c="(none)"\n'
+        '[[ "$LC_ALL" == C && "$1" == policy ]] || exit 0; shift\n'
+        'for p in "$@"; do c="${STUB_VERSION:-30.0}"; [[ " ${STUB_MISSING:-} " == *" $p "* ]] && c="(none)"\n'
         '  printf "%s:\\n  Installed: (none)\\n  Candidate: %s\\n" "$p" "$c"; done\n'
     ),
     "apt-get": "exit 0\n",
@@ -91,6 +92,7 @@ DEBIAN_STUBS = {
 SUSE_STUBS = {
     "rpm": FEDORA_STUBS["rpm"],
     "zypper": (
+        '[[ "$LC_ALL" == C ]] || exit 1; [[ "$*" == *" info "* ]] && { echo "Version : 30.0"; exit 0; }\n'
         'for a in "$@"; do [[ "$a" == search ]] && s=1; done\n'
         '[[ -n "${s:-}" ]] || exit 0\n'
         '[[ " $* " == *" --provides "* ]] && exit 104\n'
@@ -134,14 +136,14 @@ LOUD = 'printf "%s\\n" "${0##*/} $*" >>"$DRY_MARKER"\nexit 97\n'
 DRY_STUBS = {
     name: LOUD
     for name in (
-        "sudo pkexec git make paru yay reboot install ln mkdir rm mv cp chmod mktemp touch tee unzip fc-cache makepkg"
+        "sudo pkexec git make reboot install ln mkdir rm mv cp chmod mktemp touch tee unzip fc-cache makepkg"
     ).split()
 }
 DRY_STUBS.update(
     {
         "pacman": 'case "$1" in -T) shift; printf "%s\\n" "$@"; exit 0 ;; -Qq | -Q | -Slq) exit 1 ;; esac\n' + LOUD,
         "systemctl": 'case "$1" in is-active | is-enabled) exit 1 ;; esac\n' + LOUD,
-        "dnf": '[[ "$1" == --version ]] && { echo "dnf5 version 5.2"; exit 0; }\n' + LOUD,
+        "dnf": '[[ "$2" == repoquery ]] && echo 30.0; [[ "$1" == --version ]] && { echo "dnf5 version 5.2"; exit 0; }\n' + LOUD,
         "go": '[[ "$1" == version ]] && { [[ $# -eq 1 ]] && echo "go version go1.24.0 linux/amd64"; exit 0; }\n' + LOUD,
         # Reads to stdout only; a file:// URL is served (the package list).
         "curl": (
@@ -569,7 +571,7 @@ def test_helper_without_sudo_is_a_warning():
         sb.cleanup()
 
 
-DRY_ALLOWED = {"pacman", "systemctl", "go", "curl", "fc-list", "rpm", "dnf"}
+DRY_ALLOWED = {"paru", "pacman", "systemctl", "go", "curl", "fc-list", "rpm", "dnf"}
 
 
 def check_untouched(sb, before, err):
@@ -678,19 +680,23 @@ def test_debian_without_awk_builds_what_apt_lacks():
         sb.extra_env["STUB_MISSING"] = "gpu-screen-recorder hyprland"
         sb.extra_env["STUB_INSTALLED"] = "curl"
         rc, err, _ = sb.run("-y", "--compositor", "hyprland", "--no-sddm")
+        check(rc == 1 and "hyprland is unavailable" in err, "missing compositor not blocked", err)
+        check(not any("install" in c for c in sb.calls("sudo")), "installed apps without a compositor")
+        sb.extra_env.update(STUB_MISSING="gpu-screen-recorder", STUB_VERSION="0.53.3+ds-4")
+        rc, err, _ = sb.run("-y", "--compositor", "hyprland", "--no-sddm")
+        check(rc == 1 and "requires >= 0.56" in err, "old Hyprland accepted", err)
+        sb.extra_env["STUB_VERSION"] = "30.0"
+        rc, err, _ = sb.run("-y", "--compositor", "hyprland", "--no-sddm", "--with-tools")
         check(rc == 0, f"debian install exit {rc}", err)
         apt = [c[3:] for c in sudo_calls(sb, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get")]
         check(any("update" in c for c in apt), f"no apt-get update: {apt}")
         installs = [c for c in apt if "install" in c]
-        check(len(installs) == 1, f"want one apt install: {apt}")
+        check(len(installs) > 1, f"optional packages not separate: {apt}")
         pkgs = installs[0] if installs else []
         check("kitty" in pkgs and "qml6-module-qtquick-effects" in pkgs, f"apt install lacks packages: {pkgs}")
         check("curl" not in pkgs, f"installed package planned again: {pkgs}")
-        check("gpu-screen-recorder" not in pkgs and "hyprland" not in pkgs, f"unavailable packages installed: {pkgs}")
+        check("gpu-screen-recorder" not in pkgs and "hyprland" in pkgs, f"unavailable packages installed: {pkgs}")
         check(not any(p.startswith(("src:", "flatpak:", "aur:")) for p in pkgs), f"tokens passed to apt: {pkgs}")
-        check(re.search(r"Unavailable\s+not packaged.{0,200}gpu-screen-recorder", err, re.S),
-              "plan does not name the unavailable package", err)
-        check("Hyprland itself is not packaged here" in err, "no note about the missing compositor", err)
         check(sb.calls("quickshell.sh") == [["debian"]], f"quickshell not built: {sb.calls('quickshell.sh')}")
         check(sb.calls("matugen.sh") == [[]], f"matugen not fetched: {sb.calls('matugen.sh')}")
         flat = [c for c in sb.calls("flatpak") if "install" in c]
@@ -737,7 +743,7 @@ def test_arch_package_missing_from_repos():
         ups = pacman_upgrades(sb)
         check(ups and "quickshell" not in ups[0], f"pacman asked for a package it lacks: {ups}")
         aur = [c for c in sb.calls("paru") if "-S" in c]
-        check(aur and "quickshell" in aur[0], f"quickshell not taken from the AUR: {sb.calls('paru')}")
+        check(not aur and sb.calls("quickshell.sh") == [["arch"]], "missing repo package must use the source builder")
         rc, err, _ = sb.run("-y", "--no-aur", "--compositor", "niri", "--no-sddm")
         check(rc == 0 and sb.calls("quickshell.sh") == [["arch"]], f"--no-aur did not build quickshell: {sb.calls('quickshell.sh')}", err)
     finally:
@@ -762,43 +768,28 @@ def test_suse_force_upgrades_and_resolves():
         sb.cleanup()
 
 
-def no_phosphor(sb):
-    """No Phosphor font yet: it is planned from the AUR."""
-    Sandbox._script(sb.bin / "fc-list", "#!/bin/bash\nexit 0\n")
-
-
-def test_aur_failure_does_not_abort():
+def test_arch_profiles_and_retry():
     sb = Sandbox("arch")
     try:
-        no_phosphor(sb)
-        Sandbox._script(sb.bin / "paru", "#!/bin/bash\n" + LOGGER + 'echo "error: target not found: ttf-phosphor-icons"\nexit 1\n')
+        # Even with an installed font, a failed helper is retried on the next run.
+        (sb.bin / "paru").unlink()
+        rc, err, _ = sb.run("-y", "--minimal", "--compositor", "niri")
+        check(rc == 0 and "AUR helper (yay): failed" in err, "helper failure not reported", err)
+        pkgs = pacman_upgrades(sb)[0]
+        check("base-devel" in pkgs and "kitty" in pkgs and "bluez" not in pkgs and "cava" not in pkgs, "minimal profile", err)
+        Sandbox._script(sb.bin / "makepkg", "#!/bin/bash\n" + LOGGER + 'touch "$PKGDEST/yay-bin-13.1-1-x86_64.pkg.tar.zst"\n')
+        original = (sb.bin / "sudo").read_text()
+        Sandbox._script(sb.bin / "sudo", original.replace(LOGGER, LOGGER + (
+            'if [[ "$*" == *"pacman -U"* ]]; then cp "$HOME/.local/src/yozakura/yozakura" "${0%/*}/yay"; fi\n'
+        )))
         rc, err, _ = sb.run("-y", "--compositor", "niri", "--no-sddm")
-        check(rc == 0, f"install with a failing AUR exit {rc}", err)
-        check(any("-S" in c and "ttf-phosphor-icons" in c for c in sb.calls("paru")), "AUR install not tried", sb.log.read_text())
-        check(re.search(r"AUR: ttf-phosphor-icons: failed", err), "summary lacks the AUR failure", err)
-        fonts = [c for c in sb.calls("curl") if any("phosphor-icons/web" in a for a in c)]
-        check(fonts, "no per-user Phosphor font after the AUR failed", sb.log.read_text())
-        check(["install", "niri"] in sb.calls("yozakura"), "install stopped at the AUR", sb.log.read_text())
-        # Each failure shows its own output, not an earlier step's error.
-        font_fail = err[err.find("Installing the Phosphor icon font"):]
-        check("target not found" not in font_fail.split("continuing")[0], "font failure shows the AUR's error", err)
-    finally:
-        sb.cleanup()
-
-
-def test_yay_bootstrap_failure_does_not_abort():
-    sb = Sandbox("arch")
-    try:
-        no_phosphor(sb)
-        (sb.bin / "paru").unlink()  # no helper: yay is bootstrapped (no makepkg here: it fails)
-        rc, err, _ = sb.run("-y", "--compositor", "niri", "--no-sddm")
-        check(rc == 0, f"install with a failing yay bootstrap exit {rc}", err)
-        ups = pacman_upgrades(sb)
-        check(ups and "base-devel" in ups[0] and "git" in ups[0], f"bootstrap needs not planned: {ups}")
-        check(re.search(r"AUR helper \(yay\): failed", err), "summary lacks the helper failure", err)
-        check("left out: ttf-phosphor-icons" in err, "no note about the AUR packages left out", err)
-        check(any(any("phosphor-icons/web" in a for a in c) for c in sb.calls("curl")), "no per-user Phosphor font fallback")
-        check(["install", "niri"] in sb.calls("yozakura"), "install stopped at the yay bootstrap", sb.log.read_text())
+        check(rc == 0 and "AUR helper (yay): failed" not in err, "retry failed", err)
+        check(sb.calls("makepkg") == [["--noconfirm"]], "makepkg must never run sudo -k", err)
+        check(any(c[:3] == ["-n", "pacman", "-U"] for c in sb.calls("sudo")), "no noninteractive pacman -U", err)
+        check(["--version"] in sb.calls("yay"), "helper not verified", err)
+        (sb.bin / "yay").unlink()
+        rc, err, _ = sb.run("-y", "--no-aur", "--compositor", "niri", "--no-sddm")
+        check(rc == 0 and not sb.calls("makepkg") and "base-devel" not in pacman_upgrades(sb)[0], "--no-aur", err)
     finally:
         sb.cleanup()
 
@@ -1098,8 +1089,7 @@ def test_dry_run_without_git():
 
 def main():
     for test in (
-        test_aur_failure_does_not_abort,
-        test_yay_bootstrap_failure_does_not_abort,
+        test_arch_profiles_and_retry,
         test_sddm_installed_but_disabled_is_set_up,
         test_other_login_manager_installed_but_disabled,
         test_ly_and_no_systemd_login_managers,

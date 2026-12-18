@@ -50,7 +50,7 @@ func TestStartupUnitFallbackArgv(t *testing.T) {
 	if kdl := write("niri.kdl", niri.NewGenerator()); !strings.Contains(kdl, `spawn-at-startup "systemctl" "--user" "start" "hyprpolkitagent"`) {
 		t.Errorf("niri:\n%s", kdl)
 	}
-	if m := write("mango.conf", mango.NewGenerator()); !strings.Contains(m, "exec-once = systemctl --user start hyprpolkitagent\n") {
+	if m := write("mango.conf", mango.NewGenerator()); !strings.Contains(m, "exec_once = systemctl --user start hyprpolkitagent\n") {
 		t.Errorf("mango:\n%s", m)
 	}
 }
@@ -91,7 +91,7 @@ func TestStartupNonHyprlandOnlyForNiriAndMango(t *testing.T) {
 		}
 	}
 	mango := read("mango.conf")
-	for _, want := range []string{"exec-once = yozakura\n", "exec-once = /usr/lib/hyprpolkitagent/hyprpolkitagent\n"} {
+	for _, want := range []string{"exec_once = yozakura\n", "exec_once = /usr/lib/hyprpolkitagent/hyprpolkitagent\n"} {
 		if !strings.Contains(mango, want) {
 			t.Errorf("mango.conf lacks %q:\n%s", want, mango)
 		}

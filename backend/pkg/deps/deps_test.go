@@ -18,7 +18,7 @@ func TestTableParses(t *testing.T) {
 		}
 		seen[d.ID] = true
 		switch d.Need {
-		case NeedRequired, Standard, Build, "hyprland", "niri", "mango", "voice", "depth", "sddm":
+		case NeedRequired, Standard, Build, "hyprland", "niri", "mango", "voice", "depth", "sddm", "tools":
 		default:
 			t.Errorf("%s: unknown need %q", d.ID, d.Need)
 		}
@@ -110,7 +110,7 @@ func TestDistroFromOSRelease(t *testing.T) {
 		"ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n": "suse",
 		"ID=void\n":                                           "other",
 	} {
-		if got := distroFromOSRelease(text); got != want {
+		if got := DistroFromOSRelease(text); got != want {
 			t.Errorf("%q: got %s want %s", text, got, want)
 		}
 	}

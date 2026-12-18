@@ -26,7 +26,7 @@ var (
 // while it is disabled; the caller runs `sys enable-multilib` first.
 var ErrNeedsMultilib = errors.New("needs multilib")
 
-// ValidPkg reports whether name is safe to pass to pacman/dnf as a package
+// ValidPkg reports whether name is safe to pass as a native package
 // argument (never an option).
 func ValidPkg(name string) bool {
 	return rePkg.MatchString(name) && !strings.HasPrefix(name, "-")
@@ -86,15 +86,7 @@ func nativePkgs(e extras.Entry, p extras.Platform) ([]string, error) {
 	if len(e.Only) > 0 && !contains(e.Only, p.Distro) {
 		return nil, notSystem
 	}
-	var m *extras.Method
-	switch p.Distro {
-	case "arch":
-		m = e.Install.Arch
-	case "fedora":
-		m = e.Install.Fedora
-	default:
-		return nil, notSystem
-	}
+	m := e.Install.Native(p.Distro)
 	if m == nil {
 		return nil, notSystem
 	}

@@ -33,20 +33,20 @@ func TestGenerateAppearanceGapsAndBorder(t *testing.T) {
 		Gaps:   &ipc.Gaps{Inner: intPtr(8), Outer: intPtr(4)},
 		Border: &ipc.Border{Width: intPtr(3), ActiveColor: strPtr("#ff8800"), InactiveColor: strPtr("333333"), Rounding: intPtr(6)},
 	})
-	if !strings.Contains(out, "gappih = 8") || !strings.Contains(out, "gappiv = 8") {
+	if !strings.Contains(out, "gap_inner_horizontal = 8") || !strings.Contains(out, "gap_inner_vertical = 8") {
 		t.Fatalf("expected inner gaps, got: %s", out)
 	}
-	if !strings.Contains(out, "gappoh = 4") || !strings.Contains(out, "gappov = 4") {
+	if !strings.Contains(out, "gap_outer_horizontal = 4") || !strings.Contains(out, "gap_outer_vertical = 4") {
 		t.Fatalf("expected outer gaps, got: %s", out)
 	}
-	if !strings.Contains(out, "borderpx = 3") {
-		t.Fatalf("expected borderpx, got: %s", out)
+	if !strings.Contains(out, "border_px = 3") {
+		t.Fatalf("expected border_px, got: %s", out)
 	}
-	if !strings.Contains(out, "focuscolor = 0xff8800ff") {
-		t.Fatalf("expected focuscolor 0xff8800ff, got: %s", out)
+	if !strings.Contains(out, "focus_color = 0xff8800ff") {
+		t.Fatalf("expected focus_color 0xff8800ff, got: %s", out)
 	}
-	if !strings.Contains(out, "bordercolor = 0x333333ff") {
-		t.Fatalf("expected bordercolor, got: %s", out)
+	if !strings.Contains(out, "border_color = 0x333333ff") {
+		t.Fatalf("expected border_color, got: %s", out)
 	}
 	if !strings.Contains(out, "border_radius = 6") {
 		t.Fatalf("expected border_radius, got: %s", out)
@@ -161,8 +161,8 @@ func TestGenerateLayerRulesIsNoOp(t *testing.T) {
 func TestGenerateStartupExecOnce(t *testing.T) {
 	g := &Generator{}
 	out := g.GenerateStartup([]string{"waybar"}, []string{"wl-paste --watch cliphist store"})
-	if !strings.Contains(out, "exec-once = wl-paste --watch cliphist store") {
-		t.Fatalf("expected exec-once, got: %s", out)
+	if !strings.Contains(out, "exec_once = wl-paste --watch cliphist store") {
+		t.Fatalf("expected exec_once, got: %s", out)
 	}
 	if !strings.Contains(out, "exec = waybar") {
 		t.Fatalf("expected exec, got: %s", out)
@@ -188,5 +188,19 @@ func TestGenerateKeybindsModifierSelfUsesReleaseBind(t *testing.T) {
 	}
 	if strings.Contains(out, "keymon") {
 		t.Fatalf("modifier-self binds are compositor-native now, got: %s", out)
+	}
+}
+
+func TestMangoPairedBindings(t *testing.T) {
+	out := NewGenerator().GenerateKeybinds(ipc.ConfigKeybinds{Custom: []ipc.Keybind{
+		{Key: "M", Dispatcher: "exec", Argument: "start", Enabled: true},
+		{Key: "M", Flags: "r", Dispatcher: "exec", Argument: "stop", Enabled: true},
+		{Key: "switch:Lid Switch", Dispatcher: "exec", Argument: "lock", Enabled: true},
+		{Key: "switch:on:Lid Switch", Dispatcher: "exec", Argument: "screen-off", Enabled: true},
+	}})
+	for _, want := range []string{"bindc = NONE,M,spawn,start", "bindrc = NONE,M,spawn,stop", "switchbind = lid_on,spawn,lock", "# skipped duplicate switchbind = lid_on,spawn,screen-off"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in %s", want, out)
+		}
 	}
 }

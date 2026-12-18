@@ -171,10 +171,8 @@ var niriDispatchers = map[string]string{
 	"close-window":                 "close-window",
 	"fullscreen":                   "fullscreen-window",
 	"fullscreen-window":            "fullscreen-window",
-	"maximize":                     "maximize-window",
-	"maximize-window":              "maximize-window",
-	"unmaximize":                   "unmaximize-window",
-	"unmaximize-window":            "unmaximize-window",
+	"maximize":                     "maximize-column",
+	"maximize-window":              "maximize-column",
 	"toggle-floating":              "toggle-window-floating",
 	"togglefloating":               "toggle-window-floating",
 	"toggle-window-floating":       "toggle-window-floating",
@@ -221,7 +219,7 @@ func niriMapDispatcher(d, arg string) (string, bool) {
 	case "fullscreen":
 		// Hyprland: 0 = fullscreen toggle, 1 = maximize toggle.
 		if arg == "1" {
-			return "maximize-window", true
+			return "maximize-column", true
 		}
 		return "fullscreen-window", true
 	case "movefocus":

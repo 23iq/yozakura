@@ -43,6 +43,10 @@ func (h Helper) Install(c *extras.Catalog, p extras.Platform, ids []string) erro
 	switch p.Distro {
 	case "arch":
 		err = h.Run("pacman", append([]string{"-S", "--needed", "--noconfirm", "--"}, pkgs...)...)
+	case "debian":
+		err = h.Run("apt-get", append([]string{"-y", "install", "--"}, pkgs...)...)
+	case "suse":
+		err = h.Run("zypper", append([]string{"--non-interactive", "install", "--auto-agree-with-licenses", "--"}, pkgs...)...)
 	case "fedora":
 		err = h.Run("dnf", append([]string{"install", "-y", "--"}, pkgs...)...)
 	default:
@@ -64,6 +68,13 @@ func (h Helper) Upgrade(distro string) error {
 	switch distro {
 	case "arch":
 		return h.Run("pacman", "-Syu", "--noconfirm")
+	case "debian":
+		if err := h.Run("apt-get", "update"); err != nil {
+			return err
+		}
+		return h.Run("apt-get", "-y", "upgrade")
+	case "suse":
+		return h.Run("zypper", "--non-interactive", "update")
 	case "fedora":
 		return h.Run("dnf", "upgrade", "-y")
 	}
@@ -127,7 +138,7 @@ var systemDirs = []string{"/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/wrappe
 
 // childEnv is the whole environment of root children: C locale so output
 // parsing sees English messages, fixed PATH.
-var childEnv = []string{"PATH=" + strings.Join(systemDirs, ":"), "LC_ALL=C", "LANG=C"}
+var childEnv = []string{"PATH=" + strings.Join(systemDirs, ":"), "LC_ALL=C", "LANG=C", "DEBIAN_FRONTEND=noninteractive"}
 
 // ExecRunner returns a Runner that executes programs from the system dirs
 // with a fixed environment and no stdin, writing their merged stdout and

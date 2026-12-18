@@ -215,7 +215,7 @@ sync_file() {
 ui_font="$(jq -r '.font // "Google Sans Flex"' <<<"$THEME_JSON")"
 mono_font="$(jq -r '.monoFont // "monospace"' <<<"$THEME_JSON")"
 sync_font font "$ui_font"
-sync_font iconFont "Phosphor-Bold"
+sync_file iconFont "$REPO_DIR/assets/fonts/phosphor/Phosphor-Bold.ttf" Phosphor-Bold.ttf
 sync_font monoFont "$mono_font"
 # Clock fonts of the lock screen styles (assets/fonts/clock in the repo).
 CLOCK_FONTS="$REPO_DIR/assets/fonts/clock"

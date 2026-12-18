@@ -21,15 +21,20 @@ func runInstall(targets []string) {
 	if len(targets) > 0 {
 		target = targets[0]
 	}
+	var err error
 	switch target {
 	case "hyprland":
-		installHyprland()
+		err = installHyprland()
 	case "niri":
-		installSimpleTarget(niriConfig)
+		err = installSimpleTarget(niriConfig)
 	case "mango":
-		installSimpleTarget(mangoConfig)
+		err = installSimpleTarget(mangoConfig)
 	default:
 		fmt.Printf("Error: Unknown target '%s'. Supported: hyprland, niri, mango\n", target)
+		os.Exit(1)
+	}
+	if err != nil {
+		reportErr(err)
 		os.Exit(1)
 	}
 }
@@ -78,46 +83,54 @@ func hyprLuaBlock() string { return brand.HyprLuaBlock() }
 // include/source line in one config file. Hyprland is the exception with
 // both .conf and .lua sides.
 type simpleTarget struct {
-	name    string
-	relDir  string // under ~/.config
-	relFile string // config file path under relDir
-	line    string // include/source line, relative to the data dir
-	header  string // language-specific comment marker for the block
+	name      string
+	relDir    string // under ~/.config
+	relFile   string // config file path under relDir
+	generated string // filename under the app data directory
+	header    string // language-specific comment marker for the block
 }
 
-var niriConfig = simpleTarget{name: "Niri", relDir: "niri", relFile: "config.kdl", line: `include "~%sniri.kdl"`, header: "//"}
+var niriConfig = simpleTarget{name: "Niri", relDir: "niri", relFile: "config.kdl", generated: "niri.kdl", header: "//"}
 
-var mangoConfig = simpleTarget{name: "Mango", relDir: "mango", relFile: "config.conf", line: `source = ~%smango.conf`, header: "#"}
+var mangoConfig = simpleTarget{name: "Mango", relDir: "mango", relFile: "config.conf", generated: "mango.conf", header: "#"}
 
-func installHyprland() {
+func installHyprland() error {
 	home, _ := os.UserHomeDir()
 	hyprDir := paths.HyprDir()
-	os.MkdirAll(hyprDir, 0o755)
+	if err := os.MkdirAll(hyprDir, 0o755); err != nil {
+		return err
+	}
 	luaPath := filepath.Join(hyprDir, "hyprland.lua")
 	confPath := filepath.Join(hyprDir, "hyprland.conf")
 
 	if isHomeManagerManaged(luaPath) || isHomeManagerManaged(confPath) {
 		printHomeManagerHyprlandGuidance(luaPath, confPath)
-		return
+		return fmt.Errorf("the Hyprland config is managed by Home Manager")
 	}
-
-	upgradeLegacyBlock(luaPath)
-	upgradeLegacyBlock(confPath)
-	repairHyprlandEntry(home, paths.Launcher(currentExecutable()))
-	dataDir := brand.DataDirIn(brand.UserHome())
-	if fileExists(luaPath) || !fileExists(confPath) {
-		if err := brand.HyprLuaDataDirError(dataDir); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: not adding the %s block to %s: %v\n", brand.DisplayName, luaPath, err)
-			return
+	for _, path := range []string{luaPath, confPath} {
+		if err := upgradeLegacyBlock(path); err != nil {
+			return err
 		}
-		appendBlock(luaPath, blockMarker("--"), hyprLuaBlock())
-	} else {
+	}
+	bin := paths.Launcher(currentExecutable())
+	repairHyprlandEntry(home, bin)
+	dataDir := brand.DataDirIn(home)
+	lua := fileExists(luaPath) || !fileExists(confPath)
+	if err := brand.HyprLuaDataDirError(dataDir); err != nil {
+		return err
+	}
+	if !lua {
 		if err := brand.HyprConfDataDirError(dataDir); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: not adding the %s block to %s: %v\n", brand.DisplayName, confPath, err)
-			return
+			return err
 		}
-		appendBlock(confPath, blockMarker("#"), hyprConfBlock())
 	}
+	if err := ensureHyprBootstrap(dataDir, bin); err != nil {
+		return err
+	}
+	if lua {
+		return appendBlock(luaPath, blockMarker("--"), hyprLuaBlock())
+	}
+	return appendBlock(confPath, blockMarker("#"), hyprConfBlock())
 }
 
 func removeHyprland() {
@@ -180,23 +193,51 @@ func printHomeManagerHyprlandGuidance(luaPath, confPath string) {
 		managed, dataRel(), dataRel())))
 }
 
-func installSimpleTarget(t simpleTarget) {
-	dir := filepath.Join(filepath.Dir(paths.New().ConfigDir), t.relDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		return
+func (t simpleTarget) include(dir string) string {
+	path := filepath.Join(dir, t.generated)
+	if t.name == "Niri" {
+		return fmt.Sprintf("include %q", path)
 	}
-	path := filepath.Join(dir, t.relFile)
-	upgradeLegacyBlock(path)
-	block := fmt.Sprintf("%s\n%s\n\n%s OVERRIDES\n%s\n",
-		blockMarker(t.header), fmt.Sprintf(t.line, dataRel()), t.header, overridesNote(t.header, includeKeyword(t.name)))
-	appendBlock(path, blockMarker(t.header), block)
-	writeStartupBootstrap(t, paths.Launcher(currentExecutable()))
+	return "source = " + path
+}
+
+func (t simpleTarget) entry() string {
+	return filepath.Join(filepath.Dir(paths.New().ConfigDir), t.relDir, t.relFile)
+}
+
+func installSimpleTarget(t simpleTarget) error {
+	path := t.entry()
+	dir := paths.New().DataDir
+	if err := brand.HyprLuaDataDirError(dir); err != nil {
+		return err
+	}
+	if t.name == "Mango" && strings.ContainsRune(dir, '#') {
+		return fmt.Errorf("cannot represent %q in a Mango source line", dir)
+	}
+	if err := upgradeLegacyBlock(path); err != nil {
+		return err
+	}
+	if err := writeStartupBootstrap(t, paths.Launcher(currentExecutable())); err != nil {
+		return err
+	}
+	marker := blockMarker(t.header)
+	line := t.include(dir)
+	// Repair only the old include immediately following our marker.
+	if raw, err := os.ReadFile(path); err == nil {
+		old := t.include("~" + dataRel())
+		for _, nl := range []string{"\n", "\r\n"} {
+			before := marker + nl + old + nl
+			if strings.Contains(string(raw), before) {
+				return fsutil.WriteFile(path, []byte(strings.Replace(string(raw), before, marker+nl+line+nl, 1)), 0644)
+			}
+		}
+	}
+	block := fmt.Sprintf("%s\n%s\n\n%s OVERRIDES\n%s\n", marker, line, t.header, overridesNote(t.header, includeKeyword(t.name)))
+	return appendBlock(path, marker, block)
 }
 
 func removeSimpleTarget(t simpleTarget) {
-	path := filepath.Join(filepath.Dir(paths.New().ConfigDir), t.relDir, t.relFile)
-	reportErr(removeBlock(path, blockMarker(t.header), fmt.Sprintf(t.line, dataRel())))
+	reportErr(removeBlock(t.entry(), blockMarker(t.header), t.include(paths.New().DataDir), t.include("~"+dataRel())))
 }
 
 func includeKeyword(compositor string) string {
@@ -206,27 +247,26 @@ func includeKeyword(compositor string) string {
 	return "include"
 }
 
-func appendBlock(path, marker, block string) {
-	if fileExists(path) {
-		data, err := os.ReadFile(path)
-		if err == nil && containsLine(string(data), marker) {
-			fmt.Printf("%s block already present in %s\n", brand.DisplayName, path)
-			return
+func appendBlock(path, marker, block string) error {
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if containsLine(string(data), marker) {
+		if !containsLine(string(data), strings.Split(block, "\n")[1]) {
+			return fmt.Errorf("incomplete %s block in %s: check its include line", brand.DisplayName, path)
 		}
+		fmt.Printf("%s block already present in %s\n", brand.DisplayName, path)
+		return nil
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		return
+	if len(data) > 0 {
+		data = append(data, '\n')
 	}
-	defer f.Close()
-	info, _ := f.Stat()
-	if info.Size() > 0 {
-		fmt.Fprintf(f, "\n%s\n", block)
-	} else {
-		fmt.Fprintf(f, "%s\n", block)
+	if err := fsutil.WriteFile(path, append(data, block...), 0644); err != nil {
+		return err
 	}
 	fmt.Printf("Added %s block to %s\n", brand.DisplayName, path)
+	return nil
 }
 
 func reportErr(err error) {
@@ -246,16 +286,15 @@ func containsLine(text, line string) bool {
 
 // upgradeLegacyBlock upgrades a block written by the legacy app in place
 // (see migrate.UpgradeLegacyBlock).
-func upgradeLegacyBlock(path string) bool {
+func upgradeLegacyBlock(path string) error {
 	changed, err := migrate.UpgradeLegacyBlock(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		return false
+		return err
 	}
 	if changed {
 		fmt.Printf("Updated the old config block in %s (backup: %s.pre-%s)\n", path, path, brand.AppID)
 	}
-	return changed
+	return nil
 }
 
 // removeBlock drops the app's block (marker, include line, overrides note

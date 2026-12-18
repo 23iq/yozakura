@@ -197,21 +197,15 @@ func chooseMethod(e Entry, p Platform, provided map[string]bool) (JobKind, strin
 	}
 	in := e.Install
 	reason := "no_method"
-	switch p.Distro {
-	case "arch":
-		if in.Arch != nil && (len(in.Arch.Pkgs) > 0 || len(in.Arch.GPU[p.GPU]) > 0) {
-			return KindSystem, ""
+	m := in.Native(p.Distro)
+	if m != nil && (len(m.Pkgs) > 0 || len(m.GPU[p.GPU]) > 0) {
+		return KindSystem, ""
+	}
+	if p.Distro == "arch" && m != nil && len(m.AUR) > 0 {
+		if p.HasParu || p.HasYay {
+			return KindAUR, ""
 		}
-		if in.Arch != nil && len(in.Arch.AUR) > 0 {
-			if p.HasParu || p.HasYay {
-				return KindAUR, ""
-			}
-			reason = "needs_aur_helper"
-		}
-	case "fedora":
-		if in.Fedora != nil && (len(in.Fedora.Pkgs) > 0 || len(in.Fedora.GPU[p.GPU]) > 0) {
-			return KindSystem, ""
-		}
+		reason = "needs_aur_helper"
 	}
 	if in.Flatpak != "" {
 		if p.HasFlatpak {
@@ -289,10 +283,7 @@ func (b *builder) place(e Entry, k JobKind) {
 
 // repoPkgs is the distro's package list of e (GPU variant first).
 func (b *builder) repoPkgs(e Entry) []string {
-	m := e.Install.Arch
-	if b.p.Distro == "fedora" {
-		m = e.Install.Fedora
-	}
+	m := e.Install.Native(b.p.Distro)
 	if m == nil {
 		return nil
 	}

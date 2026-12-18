@@ -27,9 +27,16 @@ type doctorItem struct {
 // required is missing.
 func runDoctor(args []string, out io.Writer) int {
 	verbose := false
-	features := map[string]bool{}
+	features := map[string]bool{"desktop": true, "config": true}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
+		case a == "--no-config":
+			features["config"] = false
+		case a == "--minimal":
+			features["minimal"] = true
+			features["desktop"] = false
+		case a == "--no-aur":
+			features["no-aur"] = true
 		case a == "-v" || a == "--verbose":
 			verbose = true
 		case a == "--with" && i+1 < len(args):
@@ -42,7 +49,7 @@ func runDoctor(args []string, out io.Writer) int {
 				features[strings.TrimSpace(f)] = true
 			}
 		default:
-			fmt.Fprintf(os.Stderr, "Usage: %s doctor [-v] [--with voice,depth,sddm]\n", brand.AppID)
+			fmt.Fprintf(os.Stderr, "Usage: %s doctor [-v] [--minimal] [--no-config] [--no-aur] [--with voice,depth,sddm,tools]\n", brand.AppID)
 			return 2
 		}
 	}
@@ -50,7 +57,10 @@ func runDoctor(args []string, out io.Writer) int {
 	c := deps.NewChecker()
 	comp := configuredCompositor()
 	items := doctorDeps(c, features, comp)
-	items = append(items, doctorInstall(c.Distro, comp)...)
+	items = append(items, doctorInstall()...)
+	features["aur"] = c.Distro == "arch" && !features["no-aur"]
+	items = append(items, runtimeChecks(comp, features)...)
+	items = append(items, sessionChecks(comp, c.Distro, features)...)
 	return printDoctor(out, c.Distro, items, verbose)
 }
 
@@ -81,7 +91,7 @@ func normalizeCompositor(s string) string {
 func doctorDeps(c *deps.Checker, features map[string]bool, compositor string) []doctorItem {
 	var items []doctorItem
 	for _, d := range deps.All() {
-		if d.Optional() && !features[d.Need] {
+		if (d.Optional() && !features[d.Need]) || (features["minimal"] && d.Need == deps.Standard) {
 			continue
 		}
 		need := d.Need
@@ -97,6 +107,10 @@ func doctorDeps(c *deps.Checker, features map[string]bool, compositor string) []
 			}
 		}
 		it := doctorItem{name: d.ID, need: need, purpose: d.Purpose, ok: c.Present(d), pkgs: d.Packages(c.Distro)}
+		if d.ID == "phosphor-icons" {
+			dir := filepath.Join(paths.FindBaseShellSource(), "assets", "fonts", "phosphor")
+			it.ok = regularFile(filepath.Join(dir, "Phosphor-Bold.ttf")) && regularFile(filepath.Join(dir, "Phosphor-Regular.ttf")) && regularFile(filepath.Join(dir, "Phosphor-Fill.ttf"))
+		}
 		if d.ID == brand.Daemon && !it.ok {
 			it.ok = daemonFound()
 		}
@@ -156,30 +170,10 @@ func doctorPolkitRow(it doctorItem, sp shellPolkit) doctorItem {
 	return it
 }
 
-func doctorInstall(distro, compositor string) []doctorItem {
+func doctorInstall() []doctorItem {
 	src := paths.FindBaseShellSource()
 	items := []doctorItem{{name: "shell sources", need: deps.NeedRequired, purpose: "the QML the UI runs", ok: src != "", fix: installerHint()}}
-	if compositor == "hyprland" {
-		items = append(items, doctorHyprland(distro)...)
-	}
 	items = append(items, doctorItem{name: "input group", need: deps.Standard, purpose: "binds on a modifier alone (Super)", ok: inGroup("input"), fix: "sudo usermod -aG input $USER, then log in again"})
-	return items
-}
-
-func doctorHyprland(distro string) []doctorItem {
-	var items []doctorItem
-	if distro != "nixos" {
-		sessions, _ := filepath.Glob("/usr/share/wayland-sessions/hyprland*.desktop")
-		items = append(items, doctorItem{name: "Hyprland session", need: deps.Standard, purpose: "Hyprland in the login screen", ok: len(sessions) > 0, fix: "reinstall the hyprland package"})
-	}
-	home, _ := os.UserHomeDir()
-	block := false
-	for _, f := range []string{"hyprland.lua", "hyprland.conf"} {
-		if data, err := os.ReadFile(filepath.Join(home, ".config/hypr", f)); err == nil && containsLine(string(data), blockMarker(map[string]string{"hyprland.lua": "--", "hyprland.conf": "#"}[f])) {
-			block = true
-		}
-	}
-	items = append(items, doctorItem{name: "Hyprland config", need: deps.Standard, purpose: brand.DisplayName + " block in ~/.config/hypr", ok: block, fix: brand.AppID + " install hyprland"})
 	return items
 }
 

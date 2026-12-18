@@ -269,10 +269,11 @@ func hasPackage(distro, pkg string) bool {
 // from /etc/os-release.
 func Distro() string {
 	data, _ := os.ReadFile("/etc/os-release")
-	return distroFromOSRelease(string(data))
+	return DistroFromOSRelease(string(data))
 }
 
-func distroFromOSRelease(text string) string {
+// DistroFromOSRelease maps IDs and ID_LIKE to a supported package family.
+func DistroFromOSRelease(text string) string {
 	ids := ""
 	for _, line := range strings.Split(text, "\n") {
 		if k, v, ok := strings.Cut(line, "="); ok && (k == "ID" || k == "ID_LIKE") {

@@ -1,0 +1,38 @@
+name: Clean install
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - install.sh
+      - scripts/prepare-arch.sh
+      - backend/pkg/deps/packages.tsv
+      - .github/workflows/install.yml
+      - .github/install/**
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install from the checked-out sources on Arch base
+        run: python3 .github/install/arch.py
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [fedora:44, debian:13-slim, ubuntu:26.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check package detection and compositor versions
+        run: docker run --rm -v "$PWD:/src:ro" -w /src docker.io/library/${{ matrix.image }} bash .github/install/packages.sh

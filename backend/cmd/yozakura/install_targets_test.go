@@ -107,7 +107,7 @@ func TestBootstrapBodyStartsShellAndPolkit(t *testing.T) {
 	if nu := bootstrapBody(niriConfig, "/b", []string{"systemctl", "--user", "start", "hyprpolkitagent"}); !strings.Contains(nu, `spawn-at-startup "systemctl" "--user" "start" "hyprpolkitagent"`) {
 		t.Errorf("niri unit fallback not argv:\n%s", nu)
 	}
-	for _, want := range []string{"exec-once = /opt/bin/yozakura\n", "exec-once = systemctl --user start hyprpolkitagent\n"} {
+	for _, want := range []string{"exec_once = /opt/bin/yozakura\n", "exec_once = systemctl --user start hyprpolkitagent\n"} {
 		if !strings.Contains(mango, want) {
 			t.Errorf("mango bootstrap lacks %q:\n%s", want, mango)
 		}
@@ -126,7 +126,7 @@ func TestInstallSimpleTargetBootstrapsBeforeFirstStart(t *testing.T) {
 		want     string
 	}{
 		{niriConfig, "niri/config.kdl", "niri.kdl", "spawn-at-startup "},
-		{mangoConfig, "mango/config.conf", "mango.conf", "exec-once = "},
+		{mangoConfig, "mango/config.conf", "mango.conf", "exec_once = "},
 	} {
 		home := t.TempDir()
 		t.Setenv("HOME", home)

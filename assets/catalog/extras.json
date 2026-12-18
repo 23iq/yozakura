@@ -147,6 +147,18 @@
             "nodejs",
             "npm"
           ]
+        },
+        "debian": {
+          "pkgs": [
+            "nodejs",
+            "npm"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "nodejs",
+            "npm"
+          ]
         }
       }
     },
@@ -277,6 +289,22 @@
               "vulkan-loader-devel"
             ]
           }
+        },
+        "debian": {
+          "pkgs": [
+            "cmake",
+            "ninja-build",
+            "g++",
+            "git"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "cmake",
+            "ninja",
+            "gcc-c++",
+            "git"
+          ]
         }
       }
     },
@@ -360,6 +388,16 @@
           ]
         },
         "fedora": {
+          "pkgs": [
+            "fish"
+          ]
+        },
+        "debian": {
+          "pkgs": [
+            "fish"
+          ]
+        },
+        "suse": {
           "pkgs": [
             "fish"
           ]
@@ -448,6 +486,16 @@
           "pkgs": [
             "fastfetch"
           ]
+        },
+        "debian": {
+          "pkgs": [
+            "fastfetch"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "fastfetch"
+          ]
         }
       }
     },
@@ -468,6 +516,16 @@
           ]
         },
         "fedora": {
+          "pkgs": [
+            "kitty"
+          ]
+        },
+        "debian": {
+          "pkgs": [
+            "kitty"
+          ]
+        },
+        "suse": {
           "pkgs": [
             "kitty"
           ]
@@ -702,7 +760,17 @@
             "lutris"
           ]
         },
-        "flatpak": "net.lutris.Lutris"
+        "flatpak": "net.lutris.Lutris",
+        "debian": {
+          "pkgs": [
+            "lutris"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "lutris"
+          ]
+        }
       }
     },
     {
@@ -769,6 +837,16 @@
           "pkgs": [
             "mpv"
           ]
+        },
+        "debian": {
+          "pkgs": [
+            "mpv"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "mpv"
+          ]
         }
       }
     },
@@ -794,7 +872,17 @@
             "obs-studio"
           ]
         },
-        "flatpak": "com.obsproject.Studio"
+        "flatpak": "com.obsproject.Studio",
+        "debian": {
+          "pkgs": [
+            "obs-studio"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "obs-studio"
+          ]
+        }
       }
     },
     {
@@ -859,7 +947,17 @@
             "libreoffice"
           ]
         },
-        "flatpak": "org.libreoffice.LibreOffice"
+        "flatpak": "org.libreoffice.LibreOffice",
+        "debian": {
+          "pkgs": [
+            "libreoffice"
+          ]
+        },
+        "suse": {
+          "pkgs": [
+            "libreoffice"
+          ]
+        }
       }
     },
     {
@@ -879,6 +977,16 @@
           ]
         },
         "fedora": {
+          "pkgs": [
+            "nautilus"
+          ]
+        },
+        "debian": {
+          "pkgs": [
+            "nautilus"
+          ]
+        },
+        "suse": {
           "pkgs": [
             "nautilus"
           ]
@@ -902,6 +1010,16 @@
           ]
         },
         "fedora": {
+          "pkgs": [
+            "thunar"
+          ]
+        },
+        "debian": {
+          "pkgs": [
+            "thunar"
+          ]
+        },
+        "suse": {
           "pkgs": [
             "thunar"
           ]

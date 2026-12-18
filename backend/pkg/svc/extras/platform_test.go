@@ -2,6 +2,7 @@ package extras
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -34,7 +35,8 @@ func TestDetectDistro(t *testing.T) {
 		"ID=endeavouros\nID_LIKE=arch\n": "arch",
 		"NAME=x\nID=\"fedora\"\n":        "fedora",
 		"ID=nixos\n":                     "nixos",
-		"ID=ubuntu\nID_LIKE=debian\n":    "other",
+		"ID=ubuntu\nID_LIKE=debian\n":    "debian",
+		"ID=opensuse-tumbleweed\n":       "suse",
 	}
 	for rel, want := range cases {
 		p := DetectPlatform(fakeFS{"/etc/os-release": rel}, func(string) bool { return false })
@@ -85,5 +87,19 @@ func TestDetectMultilibAndTools(t *testing.T) {
 	p = DetectPlatform(fakeFS{"/etc/pacman.conf": "[core]\n[multilib]\nInclude = x\n"}, look)
 	if !p.Multilib {
 		t.Error("multilib should be true")
+	}
+}
+
+func TestBrokenHelperDoesNotShadowWorkingYay(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for name, body := range map[string]string{"paru": "exit 127", "yay": "echo yay"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := DetectPlatform(fakeFS{"/etc/os-release": "ID=arch"}, ExecProbe{}.installer)
+	if p.HasParu || !p.HasYay {
+		t.Fatalf("helper selection: %+v", p)
 	}
 }

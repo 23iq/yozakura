@@ -123,24 +123,39 @@ func repairHyprlandEntry(home, bin string) {
 		return
 	}
 
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return
+	if err := ensureHyprBootstrap(dataDir, bin); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
 	}
+}
+
+func ensureHyprBootstrap(dataDir, bin string) error {
+	if err := brand.HyprLuaDataDirError(bin); err != nil {
+		return err
+	}
+	cmd := compositor.ShellWord(bin)
 	note := "Bootstrap written by " + brand.DisplayName + "; replaced on the first start."
 	stubs := map[string]string{
-		"hyprland.lua":  fmt.Sprintf("-- %s\nhl.on(\"hyprland.start\", function()\n    hl.exec_cmd(%q)\nend)\n", note, bin),
-		"hyprland.conf": fmt.Sprintf("# %s\nexec-once = %s\n", note, bin),
+		"hyprland.lua":  fmt.Sprintf("-- %s\nhl.on(\"hyprland.start\", function()\n    hl.exec_cmd(%s)\nend)\n", note, brand.LuaQuote(cmd)),
+		"hyprland.conf": fmt.Sprintf("# %s\nexec-once = %s\n", note, strings.ReplaceAll(cmd, "#", "##")),
 		// The hyprlang entry sources the daemon's output unconditionally,
 		// so a missing one would leave the session without autostart.
-		"hyprland." + brand.Daemon + ".conf": fmt.Sprintf("# %s\nexec-once = %s\n", note, bin),
+		"hyprland." + brand.Daemon + ".conf": fmt.Sprintf("# %s\nexec-once = %s\n", note, strings.ReplaceAll(cmd, "#", "##")),
 	}
 	for name, body := range stubs {
 		path := filepath.Join(dataDir, name)
-		if _, err := os.Stat(path); err == nil {
-			continue
+		if st, err := os.Stat(path); err == nil {
+			if !st.Mode().IsRegular() {
+				return fmt.Errorf("%s is not a regular file", path)
+			}
+			if st.Size() > 0 {
+				continue
+			}
+		} else if !os.IsNotExist(err) {
+			return err
 		}
 		if err := fsutil.WriteFile(path, []byte(body), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not write %s: %v\n", path, err)
+			return err
 		}
 	}
+	return nil
 }

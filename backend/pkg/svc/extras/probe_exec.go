@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"yozakura/backend/pkg/deps"
 )
 
 const probeTimeout = 10 * time.Second
@@ -33,15 +35,36 @@ func (ExecProbe) LookPath(bin string) bool {
 	return false
 }
 
-// InstalledPkgs lists installed native packages (pacman or rpm).
-func (ExecProbe) InstalledPkgs() map[string]bool {
-	if _, err := exec.LookPath("pacman"); err == nil {
-		return lines(runOut("pacman", "-Qq"))
+// A helper left behind after a libalpm upgrade can be on PATH but
+// unusable. Probe it in the user service, never in the privileged helper.
+func (p ExecProbe) installer(bin string) bool {
+	if bin == "paru" || bin == "yay" {
+		return runOut(bin, "--version") != ""
 	}
-	if _, err := exec.LookPath("rpm"); err == nil {
+	return p.LookPath(bin)
+}
+
+// InstalledPkgs lists installed native packages (pacman, dpkg or rpm).
+func (ExecProbe) InstalledPkgs() map[string]bool {
+	switch deps.Distro() {
+	case "arch":
+		return lines(runOut("pacman", "-Qq"))
+	case "debian":
+		return dpkgNames(runOut("dpkg-query", "-W", "-f=${db:Status-Status} ${Package}\n"))
+	case "fedora", "suse":
 		return lines(runOut("rpm", "-qa", "--qf", "%{NAME}\n"))
 	}
 	return map[string]bool{}
+}
+
+func dpkgNames(out string) map[string]bool {
+	names := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if name, ok := strings.CutPrefix(line, "installed "); ok && name != "" {
+			names[name] = true
+		}
+	}
+	return names
 }
 
 // Flatpaks lists installed flatpak app ids (user and system).

@@ -67,7 +67,7 @@ type Service struct {
 func NewService(notify func(title, body string)) *Service {
 	return newService(Options{
 		Catalog:  func() (*Catalog, error) { return LoadCatalog(CatalogPath()) },
-		Platform: func() Platform { return DetectPlatform(OSFS{}, ExecProbe{}.LookPath) },
+		Platform: func() Platform { return DetectPlatform(OSFS{}, ExecProbe{}.installer) },
 		Probe:    ExecProbe{},
 		Runner:   ExecRunner{},
 		Notify:   notify,

@@ -1,11 +1,11 @@
 package extras
 
 import (
-	"bufio"
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"yozakura/backend/pkg/deps"
 )
 
 // FS is the filesystem access DetectPlatform needs (fakeable in tests).
@@ -25,7 +25,7 @@ func (OSFS) Glob(p string) ([]string, error) { return filepath.Glob(p) }
 
 // Platform describes the host distro, GPU and available installers.
 type Platform struct {
-	Distro     string `json:"distro"` // arch|fedora|nixos|other
+	Distro     string `json:"distro"` // arch|fedora|debian|suse|nixos|other
 	GPU        string `json:"gpu"`    // nvidia|amd|intel|none
 	HasParu    bool   `json:"hasParu"`
 	HasYay     bool   `json:"hasYay"`
@@ -56,23 +56,7 @@ func detectDistro(fs FS) string {
 	if err != nil {
 		return "other"
 	}
-	var ids []string
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
-		if !ok || (k != "ID" && k != "ID_LIKE") {
-			continue
-		}
-		ids = append(ids, strings.Fields(strings.Trim(v, `"'`))...)
-	}
-	for _, want := range []string{"arch", "fedora", "nixos"} {
-		for _, id := range ids {
-			if id == want {
-				return want
-			}
-		}
-	}
-	return "other"
+	return deps.DistroFromOSRelease(string(data))
 }
 
 func detectGPU(fs FS) string {

@@ -316,6 +316,8 @@ func TestGenerateKeybindsCompositorDispatchers(t *testing.T) {
 		return out
 	}
 	cases := map[string]string{
+		"fullscreen 1":            "maximize-column",
+		"maximize":                "maximize-column",
 		"killactive":              "close-window",
 		"exit":                    "quit",
 		"workspace 3":             "focus-workspace 3",

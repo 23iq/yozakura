@@ -32,7 +32,7 @@ type Status struct {
 // Probe queries the host; every method must degrade to "not found".
 type Probe interface {
 	LookPath(bin string) bool       // PATH + ~/.local/bin + ~/.npm-global/bin
-	InstalledPkgs() map[string]bool // pacman -Qq or rpm -qa
+	InstalledPkgs() map[string]bool // native package database
 	Flatpaks() map[string]bool      // flatpak list --app
 	Glob(pattern string) bool
 	FontFamilies() []string // fc-list : family
@@ -66,12 +66,9 @@ func detectEntry(e Entry, p Platform, probe Probe, pkgs, flat map[string]bool, f
 		st.State, st.Source = StateInstalled, src
 		return st
 	}
-	if len(e.Only) > 0 && !contains(e.Only, p.Distro) {
-		st.State, st.Reason = StateUnavailable, "only_distro"
-		return st
-	}
-	if !hasMethod(e.Install, p) {
-		st.State, st.Reason = StateUnavailable, "no_method"
+	// npm can be supplied by a dependency in the same plan.
+	if _, reason := chooseMethod(e, p, nil); reason != "" && reason != "needs_npm" {
+		st.State, st.Reason = StateUnavailable, reason
 		return st
 	}
 	st.State = StateMissing
@@ -90,13 +87,7 @@ func allBins(e Entry, p Platform, probe Probe, pkgs map[string]bool) bool {
 			return false
 		}
 	}
-	var m *Method
-	switch p.Distro {
-	case "arch":
-		m = e.Install.Arch
-	case "fedora":
-		m = e.Install.Fedora
-	}
+	m := e.Install.Native(p.Distro)
 	if m != nil {
 		for _, pkg := range m.GPU[p.GPU] {
 			if !pkgs[pkg] {
@@ -148,21 +139,6 @@ func lowerAll(l []string) []string {
 		out[i] = strings.ToLower(s)
 	}
 	return out
-}
-
-// hasMethod reports whether the entry can be installed on this platform
-// (structural: tool availability is handled at plan time).
-func hasMethod(in Install, p Platform) bool {
-	if in.Script != nil || in.Shell != "" || in.Npm != "" || in.Flatpak != "" {
-		return true
-	}
-	switch p.Distro {
-	case "arch":
-		return in.Arch != nil
-	case "fedora":
-		return in.Fedora != nil
-	}
-	return false
 }
 
 func contains(l []string, s string) bool {
