@@ -35,6 +35,13 @@ runs:
           .github/workflows/check.yml
           .github/actions/setup-toolchain/action.yml
 
+    # The runner image's package index can be older than the mirror: a .deb
+    # it names is gone (404), and the cache action below reports success
+    # without having installed anything.
+    - name: Refresh the apt index
+      shell: bash
+      run: sudo apt-get -o Acquire::Retries=3 update
+
     # PySide6's xcb platform plugin (GL tests run under a private Xvfb) and
     # QtMultimedia need these system libraries; ffmpeg is used by tests to
     # synthesise wallpapers and videos (Python and Go). Cached as .deb
