@@ -30,7 +30,9 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.13"
-        cache: pip
+        # Only where pip installs something: saving a cache that was never
+        # filled fails the job after its checks passed.
+        cache: ${{ (inputs.pyside6 == 'true' || inputs.lint-tools == 'true') && 'pip' || '' }}
         cache-dependency-path: |
           .github/workflows/check.yml
           .github/actions/setup-toolchain/action.yml
