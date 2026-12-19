@@ -54,7 +54,7 @@ Item {
         const preset = TerminalLookService.presets.find(p => p.id === Config.terminal.prompt);
         // never "prompt on" for a login shell that will not load it
         const login = Choice.loginState(TerminalLookService.status, w.choices.fishDefault === true, ExtrasService.cardState("fish"), Choice.loginJobs(ExtrasService.jobs));
-        const outcome = Choice.promptOutcome(Config.terminal.enabled && !!preset, login);
+        const outcome = Choice.promptOutcome(Config.terminal.enabled && !!preset, login, Choice.fishInTerminal(term, Config.terminal.shell, Config.apps && Config.apps.theming && Config.apps.theming.kitty, TerminalLookService.status));
         const prompt = outcome === "on" ? preset.name : (outcome === "pending" ? I18n.t("onboarding.finish.terminal.pending", preset.name) : (outcome === "failed" ? I18n.t("onboarding.finish.terminal.failed", preset.name) : (outcome === "fish_only" ? I18n.t("onboarding.finish.terminal.fish_only", preset.name) : "")));
         const aiNames = Finish.installedAi(ExtrasService.catalog, ExtrasService.status);
         return [

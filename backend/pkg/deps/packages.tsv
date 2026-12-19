@@ -74,6 +74,9 @@ xdg-utils	standard	xdg-open	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs	xdg-
 tesseract	tools	tesseract	tesseract tesseract-data-eng tesseract-data-spa tesseract-data-jpn tesseract-data-chi_sim tesseract-data-chi_tra tesseract-data-kor tesseract-data-lat	tesseract tesseract-langpack-eng tesseract-langpack-spa tesseract-langpack-jpn tesseract-langpack-chi_sim tesseract-langpack-chi_tra tesseract-langpack-kor tesseract-langpack-lat	tesseract-ocr tesseract-ocr-traineddata-eng tesseract-ocr-traineddata-spa tesseract-ocr-traineddata-jpn tesseract-ocr-traineddata-chi_sim tesseract-ocr-traineddata-chi_tra tesseract-ocr-traineddata-kor tesseract-ocr-traineddata-lat	tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-jpn tesseract-ocr-chi-sim tesseract-ocr-chi-tra tesseract-ocr-kor tesseract-ocr-lat	OCR (text from screen)
 which	standard	which	which	which	which	debianutils	finding programs (the audio effects toggle)
 kitty	standard	kitty	kitty	kitty	kitty	kitty	default terminal
+fish	standard	fish	fish	fish	fish	fish	the shell kitty opens on a fresh install
+starship	standard	starship	starship	src:starship	starship	starship	the fish prompt that follows the palette
+fastfetch	standard	fastfetch	fastfetch	fastfetch	fastfetch	fastfetch	system info when a terminal opens
 tmux	tools	tmux	tmux	tmux	tmux	tmux	tmux panel
 khal	tools	khal	khal	khal	-	khal	calendar events on the dashboard
 zip	standard	zip|bsdtar	zip	zip	zip	zip	Telegram theme package

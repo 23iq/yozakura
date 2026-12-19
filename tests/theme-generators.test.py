@@ -92,7 +92,7 @@ h.module("Quickshell.Io", {
 })
 h.singleton("qs.config", "Config", 'QtObject { property QtObject theme: QtObject { property string font: "Sans"; '
             'property bool lightMode: false; property var srBg: ({ opacity: 0.9 }) }; '
-            'property QtObject terminal: QtObject { property bool enabled: false; property string cursorShape: "beam"; property real padding: 12; '
+            'property QtObject terminal: QtObject { property bool enabled: false; property string shell: "login"; property string cursorShape: "beam"; property real padding: 12; '
             'property bool cursorBlink: true } }')
 h.module("qs.modules.globals", {"Brand": brand_qml(str(home)),
                                 "GlobalStates": "pragma Singleton\nQtObject { property var wallpaperManager: null }"})
@@ -266,6 +266,29 @@ for user_conf, want in (("", True), ("# remember_window_size yes\n", True), ("  
           r.stderr[-300:] + written[:200])
 user_kitty.unlink()
 check("kitty: no size or start state forced", not any(k in kconf for k in ("initial_window_", "startup_session", "start_as")))
+check("kitty: the login shell by default", "\nshell " not in kconf)
+# terminal.shell fish: dropped without fish, and for a shell of the user's.
+h.eval(kitty, "Config.terminal.shell = 'fish'")
+h.eval(kitty, "root.generate(fakeColors)")
+kcmd = as_list(h.eval(kitty, "root.writerProcess.command"))
+fishbin = home / "fishbin"
+nofish = home / "nofish"
+for d in (fishbin, nofish):
+    d.mkdir()
+    for tool in ("sh", "mkdir", "dirname", "grep"):
+        (d / tool).symlink_to(shutil.which(tool))
+for stub in (fishbin / "pkill", nofish / "pkill", fishbin / "fish"):
+    stub.write_text(f"#!{shutil.which('sh')}\nexit 0\n")
+    stub.chmod(0o755)
+for path, user_conf, want in ((fishbin, "", True), (fishbin, "shell_integration enabled\n", True),
+                              (fishbin, " shell zsh\n", False), (nofish, "", False)):
+    user_kitty.write_text(user_conf)
+    r = subprocess.run(kcmd, env={**env, "PATH": str(path)}, capture_output=True, text=True, timeout=60)
+    written = text(kout)
+    check(f"kitty: shell fish, {path.name}, user conf {user_conf!r}: {'kept' if want else 'dropped'}",
+          r.returncode == 0 and ("\nshell fish\n" in written) == want and "color15 " in written, r.stderr[-300:])
+user_kitty.unlink()
+h.eval(kitty, "Config.terminal.shell = 'login'")
 h.eval(kitty, "Config.terminal.enabled = true")
 h.eval(kitty, "root.generate(fakeColors)")
 kconf = str(h.eval(kitty, "root.writer.text"))

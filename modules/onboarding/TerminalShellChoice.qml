@@ -33,6 +33,8 @@ Column {
     readonly property bool tickFetchOff: root.choices.termFetchOff === true
     // fish is missing and nothing here can install it: the user does
     readonly property bool fishManual: !!root.status && !root.fishInstalled && root.fishCard === "unavailable"
+    // kitty opens fish itself (terminal.shell): the prompt shows there
+    readonly property bool fishInTerminal: !!Config.terminal && Choice.fishInTerminal(root.wizard ? root.wizard.get("general.terminal") : "", Config.terminal.shell, Config.apps && Config.apps.theming && Config.apps.theming.kitty, root.status)
     readonly property var loginJobs: Choice.loginJobs(ExtrasService.jobs)
     readonly property string login: Choice.loginState(root.status, root.choices.fishDefault === true, root.fishCard, root.loginJobs)
     readonly property bool tickPrompt: root.choices.termPrompt === true
@@ -170,7 +172,7 @@ Column {
         tone: "info"
         icon: "info"
         title: I18n.t("onboarding.terminal.plan.title")
-        readonly property string shellPart: root.pending.includes("fish") ? I18n.t(root.fishInstalled ? "onboarding.terminal.plan.fish" : "onboarding.terminal.plan.fish_install") : ((root.promptOn || root.pending.includes("prompt")) && root.login === "none" && !(root.status && root.status.fishIsLoginShell) ? I18n.t("onboarding.terminal.plan.prompt_only") : "")
+        readonly property string shellPart: root.pending.includes("fish") ? I18n.t(root.fishInstalled ? "onboarding.terminal.plan.fish" : "onboarding.terminal.plan.fish_install") : ((root.promptOn || root.pending.includes("prompt")) && root.login === "none" && !root.fishInTerminal && !(root.status && root.status.fishIsLoginShell) ? I18n.t("onboarding.terminal.plan.prompt_only") : "")
         readonly property string fetchKey: Choice.fetchPlanKey(root.pending, TerminalLookService.fastfetchInstalled)
         message: [shellPart, fetchKey !== "" ? I18n.t(fetchKey) : ""].filter(s => s !== "").join(" ")
     }

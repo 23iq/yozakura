@@ -229,6 +229,30 @@ var category = {
             "title": "prefs.term.section.kitty",
             "entries": [
                 {
+                    "key": "terminal.shell",
+                    "reason": "prefs.disabled.needs_kitty",
+                    "enabledWhen": {
+                        "key": "apps.theming.kitty",
+                        "equals": true
+                    },
+                    "type": "selector",
+                    "options": [
+                        {
+                            "value": "login",
+                            "label": "prefs.term.shell.login",
+                            "icon": "user"
+                        },
+                        {
+                            "value": "fish",
+                            "label": "prefs.term.shell.fish",
+                            "icon": "terminal"
+                        }
+                    ],
+                    "label": "prefs.term.shell",
+                    "description": "prefs.term.shell.desc",
+                    "keywords": "kitty shell fish bash zsh login default"
+                },
+                {
                     "key": "apps.kitty.font",
                     "reason": "prefs.disabled.needs_kitty",
                     "type": "font",

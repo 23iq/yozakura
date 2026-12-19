@@ -124,13 +124,23 @@ function loginState(status, asked, fishCard, loginJobs) {
     return failed || fishCard === "failed" ? "failed" : "pending";
 }
 
+// The terminal opens fish by itself: kitty with terminal.shell "fish"
+// (written by the kitty theming) and fish installed.
+function fishInTerminal(terminal, shell, kittyThemed, status) {
+    return _base(String(terminal || "").trim().split(/\s+/)[0]) === "kitty" && shell === "fish" && !!kittyThemed && !!(status && status.fishInstalled);
+}
+
 // The prompt part of the summary card: "" (off), "on" (fish is the login
 // shell, or nothing is known yet), "pending", "fish_only" (fish is not the
 // login shell: the prompt shows only where fish is started by hand) or
 // "failed" (the login shell change did not happen).
-function promptOutcome(promptOn, login) {
+// fishInTerminal: kitty opens fish itself (fishInTerminal()), whatever the
+// login shell is.
+function promptOutcome(promptOn, login, fishInTerminal) {
     if (!promptOn)
         return "";
+    if (fishInTerminal)
+        return "on";
     if (login === "ok" || login === "unknown")
         return "on";
     if (login === "pending" || login === "failed")

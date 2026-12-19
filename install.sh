@@ -37,7 +37,7 @@ LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$APP_ID"
 LOG_FILE="$LOG_DIR/install.log"
 DEPS_PATH="backend/pkg/deps/packages.tsv"
 FEDORA_COPR="lionheartp/Hyprland"
-MINIMAL=0 WITH_TOOLS=0
+MINIMAL=0 WITH_TOOLS=0 WITH_FISH=1
 SYS_BIN="${YOZAKURA_SYS_BIN:-/usr/local/bin}"
 # Root-owned copy of the binary that pkexec runs for the setup wizard's app
 # installs: user-level code cannot replace it (unlike ~/.local/bin).
@@ -50,7 +50,7 @@ COMPOSITORS=(hyprland niri mango)
 
 WITH_VOICE="" WITH_DEPTH="" WITH_SDDM="" REBOOT="" # "" = default, 1 = yes, 0 = no
 INSTALL_DEPS=1 UPDATE_ONLY=0 ASSUME_YES=0 COMP_CONFIG=1 DRY_RUN=0 VERBOSE=0 USE_AUR=1 EXCLUSIVE=0 FORCE=0
-COMPOSITOR="" PREV_INSTALL=0 LEGACY_PENDING=0 FAILED=()
+COMPOSITOR="" FRESH_TERMINAL=0 PREV_INSTALL=0 LEGACY_PENDING=0 FAILED=()
 # Update channel (stable, beta, git; see sync_repo), the release tag to check
 # out (--ref, from `yozakura update`), whether --channel was given, the tag
 # the checkout ended up on (download_release) and --allow-downgrade.
@@ -669,6 +669,11 @@ Install:
   --no-deps         skip packages and services (sources + binaries only)
   --minimal         core, terminal and compositor only (no default SDDM)
   --with-tools      install OCR, Gradia, recorder, audio tools, khal and tmux separately
+  --no-fish         do not install fish, Starship and fastfetch, and leave the
+                    terminal as it is. By default a first install opens fish
+                    in kitty with a themed prompt and a greeting; the login
+                    shell is not changed (a login shell other than bash or sh
+                    stays in kitty too)
   --no-aur          Arch: skip the AUR helper for Extras
   --force           fix what blocks the packages: upgrade the whole system
                     first, replace conflicting packages (pulseaudio, jack2,
@@ -730,6 +735,7 @@ parse_args() {
     --minimal) MINIMAL=1 ;;
     --with-tools) WITH_TOOLS=1 ;;
     --no-aur) USE_AUR=0 ;;
+    --no-fish) WITH_FISH=0 ;;
     --force | --replace-conflicts) FORCE=1 ;;
     --no-compositor-config | --no-hyprland) COMP_CONFIG=0 ;;
     --exclusive) EXCLUSIVE=1 ;;
@@ -1294,6 +1300,7 @@ deps_for() {
     IFS=$'\t' read -ra f <<<"$line"
     ((${#f[@]} >= 6 && col >= 1 && col <= ${#f[@]})) || continue
     [[ "${f[col - 1]}" != "-" ]] || continue
+    [[ "$WITH_FISH" == 1 || " fish starship fastfetch " != *" ${f[0]} "* ]] || continue
     [[ "$wanted" == *"|${f[1]}|"* || ( ${2:-} != tools && " kitty fontconfig jq xdg-utils wl-clipboard portal-gtk " == *" ${f[0]} "* ) ]] || continue
     for p in ${f[col - 1]}; do printf '%s\n' "$p"; done
   done < <(printf '%s\n' "$DEPS_TSV")
@@ -1301,7 +1308,7 @@ deps_for() {
 
 # The source builders (scripts/deps/<name>.sh) by package name: a package a
 # distribution release does not carry is built instead.
-SRC_FOR_PKG=" quickshell matugen "
+SRC_FOR_PKG=" quickshell matugen starship "
 
 # plan_src NAME: build NAME from source, unless it is there (and no --force).
 plan_src() {
@@ -1346,6 +1353,7 @@ keep_pkg() {
   niri) has_cmd niri && return 1 ;;
   mangowm) has_cmd mango && return 1 ;;
   matugen) has_cmd matugen && return 1 ;;
+  starship) has_cmd starship && return 1 ;;
   esac
   rivals="$(clash_rivals "$1")"
   [[ -z "$rivals" ]] && return 0
@@ -1610,6 +1618,7 @@ show_plan() {
       ui_box_kv "Config" "add the $DISPLAY_NAME block to $(tilde "$(comp_config "$COMPOSITOR")")$([[ "$COMPOSITOR" == hyprland ]] && echo " (+ '$APP_ID $POLKIT_FALLBACK': the fallback polkit agent)")"
     fi
   fi
+  [[ "$FRESH_TERMINAL" == 1 ]] && ui_box_kv "Terminal" "fish with a themed prompt and fastfetch in kitty; the login shell stays (--no-fish: leave it alone)"
   if [[ "$EXCLUSIVE" == 1 ]]; then
     if [[ "$COMPOSITOR" == hyprland ]]; then
       ui_box_kv "Exclusive" "$DISPLAY_NAME manages the whole Hyprland config ('$APP_ID install hyprland --exclusive')"
@@ -2395,6 +2404,46 @@ compositor_setup() {
   done_or_would "$name config: $(tilde "$(comp_config "$COMPOSITOR")")" "add the $DISPLAY_NAME block to the $name config: $(tilde "$(comp_config "$COMPOSITOR")")"
 }
 
+# fresh_terminal: whether this run sets the terminal up. Only a first
+# install: settings of an earlier one (or of ${LEGACY_ID^}, which the first
+# start copies over) are the user's.
+fresh_terminal() {
+  local conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+  [[ "$WITH_FISH" == 1 && "$MINIMAL" == 0 && "$INSTALL_DEPS" == 1 && "$PREV_INSTALL" == 0 ]] &&
+    [[ ! -e "$conf/$APP_ID/config/general.json" && ! -e "$conf/$APP_ID/config/terminal.json" && ! -e "$conf/$LEGACY_ID" ]]
+}
+
+# login_shell_name: the base name of the user's login shell.
+login_shell_name() {
+  local entry
+  entry="$(getent passwd "$(id -un)" 2>/dev/null || true)"
+  entry="${entry##*:}"
+  echo "${entry##*/}"
+}
+
+# kitty opens fish with the themed prompt and the fastfetch greeting. Only
+# our own settings are written: the login shell and the rc files stay (the
+# greeting runs in fish alone until it is switched on in Settings).
+terminal_setup() {
+  [[ "$FRESH_TERMINAL" == 1 ]] || return 0
+  if [[ "$DRY_RUN" == 0 ]] && ! has_cmd fish; then
+    warn "fish is not installed; the terminal keeps your login shell."
+    return 0
+  fi
+  local look=sakura set=() kv
+  compgen -G "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.*" >/dev/null && look=own
+  # A shell the user chose (zsh ...) stays in kitty as well.
+  case "$(login_shell_name)" in bash | sh | "") set+=("shell fish") ;; esac
+  set+=("fastfetchPreset $look" "greeting fastfetch" "enabled true")
+  for kv in "${set[@]}"; do
+    logged "$BIN_DIR/$APP_ID" config set "terminal.${kv% *}" "${kv#* }" || {
+      warn "Could not set up the terminal; pick a prompt later in Settings > Terminal."
+      return 0
+    }
+  done
+  done_or_would "Terminal: fish prompt and greeting in kitty" "set up the fish prompt and greeting in kitty"
+}
+
 # --exclusive: $DISPLAY_NAME takes over the whole Hyprland config. Older
 # (prebuilt release) binaries do not know the flag; then it is skipped with
 # a note. The probe `install --exclusive --help` only prints help on a
@@ -2772,6 +2821,7 @@ main() {
   choose_login
   WITH_VOICE="${WITH_VOICE:-0}" WITH_DEPTH="${WITH_DEPTH:-0}"
   [[ "$INSTALL_DEPS" == 1 ]] && load_deps
+  fresh_terminal && FRESH_TERMINAL=1
   make_plan
   show_plan
   confirm_plan
@@ -2816,6 +2866,7 @@ main() {
   remove_old_daemon
   legacy_notes
   compositor_setup
+  terminal_setup
   exclusive_setup
   if [[ "$INSTALL_DEPS" == 1 && ( ${#SERVICES[@]} -gt 0 || "$ADD_INPUT_GROUP" == 1 ) ]]; then
     step "System"

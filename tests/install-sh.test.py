@@ -22,6 +22,8 @@ import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+# The app this one was forked from, as the installer names it.
+LEGACY_ID = re.search(r'^LEGACY_ID="(\w+)"', (REPO / "install.sh").read_text(), re.M).group(1)
 INSTALL = REPO / "install.sh"
 TOOLS = (
     "bash awk sort paste grep sed cat head tail mkdir rm mv install chmod readlink "
@@ -128,6 +130,7 @@ SCRIPTS = {
     "install-sddm-theme.sh": "exit 0\n",
     "deps/quickshell.sh": "exit 0\n",
     "deps/matugen.sh": "exit 0\n",
+    "deps/starship.sh": "exit 0\n",
 }
 # --dry-run: every command that could change something writes a marker and
 # fails; only the reads the plan needs (pacman -T/-Qq, systemctl
@@ -794,6 +797,66 @@ def test_arch_profiles_and_retry():
         sb.cleanup()
 
 
+def terminal_sets(sb):
+    return {c[2]: c[3] for c in sb.calls("yozakura") if c[:2] == ["config", "set"] and c[2].startswith("terminal.")}
+
+
+def test_fresh_install_sets_up_fish_in_kitty():
+    full = {"terminal.shell": "fish", "terminal.fastfetchPreset": "sakura", "terminal.greeting": "fastfetch", "terminal.enabled": "true"}
+    sb = Sandbox("arch")
+    args = ("-y", "--compositor", "niri", "--no-sddm")
+    saved = sb.home / ".local/share/yozakura/compositor"
+    conf = sb.home / ".config"
+
+    def fresh(shell="/bin/bash"):
+        for name in ("compositor", "shell_repo"):
+            (saved.parent / name).unlink(missing_ok=True)
+        (sb.bin / "getent").unlink(missing_ok=True)  # a link to the real one
+        Sandbox._script(sb.bin / "getent", f'#!/bin/bash\n[[ "$1" == passwd ]] && echo "u:x:1000:1000::/home/u:{shell}"\nexit 0\n')
+
+    try:
+        Sandbox._script(sb.bin / "fish", "#!/bin/bash\nexit 0\n")
+        fresh()
+        rc, err, _ = sb.run(*args)
+        check(rc == 0 and terminal_sets(sb) == full, f"fresh install: {terminal_sets(sb)}", err)
+        check({"fish", "starship", "fastfetch", "kitty"} <= set(pacman_upgrades(sb)[0]), "terminal packages", err)
+        check(not any("chsh" in c or "usermod" in c and "-s" in c for c in sb.calls("sudo")), "login shell changed")
+        rc, err, _ = sb.run(*args)
+        check(rc == 0 and not terminal_sets(sb), f"a second run touched the terminal: {terminal_sets(sb)}", err)
+        fresh("/usr/bin/zsh")
+        (conf / "fastfetch").mkdir(parents=True)
+        (conf / "fastfetch/config.jsonc").write_text("{}")
+        rc, err, _ = sb.run(*args)
+        got = terminal_sets(sb)
+        check("terminal.shell" not in got and got.get("terminal.fastfetchPreset") == "own", f"zsh user: {got}", err)
+        for opt in ("--no-fish", "--minimal"):
+            fresh()
+            rc, err, _ = sb.run(*args, opt)
+            check(rc == 0 and not terminal_sets(sb) and "fish" not in pacman_upgrades(sb)[0], f"{opt} set up fish", err)
+        for kept in ("yozakura/config/terminal.json", f"{LEGACY_ID}/config/bar.json"):
+            fresh()
+            (conf / kept).parent.mkdir(parents=True)
+            (conf / kept).write_text("{}")
+            rc, err, _ = sb.run(*args)
+            check(rc == 0 and not terminal_sets(sb), f"existing {kept} overridden", err)
+            shutil.rmtree(conf / kept.split("/")[0])
+        fresh()
+        (sb.bin / "fish").unlink()
+        rc, err, _ = sb.run(*args)
+        check(rc == 0 and not terminal_sets(sb) and "fish is not installed" in err, "fish missing", err)
+    finally:
+        sb.cleanup()
+
+
+def test_fedora_fetches_starship():
+    sb = Sandbox("fedora")
+    try:
+        rc, err, _ = sb.run("-y", "--compositor", "hyprland", "--no-sddm")
+        check(rc == 0 and sb.calls("starship.sh") == [[]], f"starship not fetched: {sb.calls('starship.sh')}", err)
+    finally:
+        sb.cleanup()
+
+
 def systemd_root(sb, dm=None):
     """A systemd host; dm: the unit display-manager.service links to."""
     root = sb.root / "sysroot"
@@ -1090,6 +1153,8 @@ def test_dry_run_without_git():
 def main():
     for test in (
         test_arch_profiles_and_retry,
+        test_fresh_install_sets_up_fish_in_kitty,
+        test_fedora_fetches_starship,
         test_sddm_installed_but_disabled_is_set_up,
         test_other_login_manager_installed_but_disabled,
         test_ly_and_no_systemd_login_managers,

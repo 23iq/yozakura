@@ -10170,7 +10170,7 @@
     "terminal": {
       "$id": "urn:yozakura:config:terminal",
       "title": "terminal",
-      "description": "Terminal look: the fish prompt (Starship or oh-my-posh) following the shell palette, the fastfetch greeting of new terminals (fish, bash, zsh), and kitty padding and cursor.",
+      "description": "Terminal look: the fish prompt (Starship or oh-my-posh) following the shell palette, the fastfetch greeting of new terminals (fish, bash, zsh), and kitty shell, padding and cursor.",
       "type": "object",
       "x-file": "config/terminal.json",
       "properties": {
@@ -10303,6 +10303,32 @@
           },
           "description": "Custom greeting logo (fastfetchLogo custom): an absolute path, outside hidden (dot) files and directories such as ~/.ssh, to a UTF-8 text file (up to 64 KiB; $1..$5 colour markers, or ANSI colours: other escape sequences are removed) or a PNG (up to 8 MiB, shown in kitty; other terminals get the sakura text logo). Machine-local.",
           "format": "path",
+          "x-local": true
+        },
+        "shell": {
+          "title": "Shell in kitty",
+          "type": "string",
+          "default": "login",
+          "description": "The shell new kitty windows open. fish here leaves your login shell as it is; a shell line in your own kitty.conf wins.",
+          "x-settings": {
+            "category": "terminal",
+            "section": "kitty",
+            "label": "prefs.term.shell",
+            "control": "selector",
+            "keywords": "kitty shell fish bash zsh login default",
+            "enabledWhen": {
+              "key": "apps.theming.kitty",
+              "equals": true
+            }
+          },
+          "enum": [
+            "login",
+            "fish"
+          ],
+          "x-enumLabels": {
+            "login": "Login shell",
+            "fish": "fish"
+          },
           "x-local": true
         },
         "padding": {

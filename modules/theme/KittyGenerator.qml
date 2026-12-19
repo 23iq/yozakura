@@ -101,6 +101,11 @@ QtObject {
         conf += `cursor ${cursor}\n`;
         conf += `cursor_text_color ${cursorText}\n`;
         conf += lookKeys();
+        // terminal.shell: fish in kitty only, the login shell is left alone.
+        // The writer below drops the line when fish is not installed (kitty
+        // would not open a shell at all) or the user's kitty.conf names one.
+        if (Config.terminal && Config.terminal.shell === "fish")
+            conf += "shell fish\n";
         conf += "\n";
 
         conf += `foreground ${foreground}\n`;
@@ -167,7 +172,7 @@ QtObject {
         // Ensure directory exists and write file; the contents travel as a
         // positional argument (the font name is user text). Without our
         // remember_window_size line when the user's kitty.conf sets it.
-        const cmd = 'mkdir -p "$(dirname "$1")" && conf="$2" && user="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/kitty.conf" && if grep -Eqs \'^[[:space:]]*remember_window_size([[:space:]]|$)\' "$user"; then conf="$(printf \'%s\\n\' "$conf" | grep -v \'^remember_window_size \')"; fi && printf \'%s\\n\' "$conf" > "$1" && pkill -SIGUSR1 kitty';
+        const cmd = 'mkdir -p "$(dirname "$1")" && conf="$2" && user="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/kitty.conf" && if grep -Eqs \'^[[:space:]]*remember_window_size([[:space:]]|$)\' "$user"; then conf="$(printf \'%s\\n\' "$conf" | grep -v \'^remember_window_size \')"; fi && if ! command -v fish >/dev/null 2>&1 || grep -Eqs \'^[[:space:]]*shell([[:space:]]|$)\' "$user"; then conf="$(printf \'%s\\n\' "$conf" | grep -v \'^shell \')"; fi && printf \'%s\\n\' "$conf" > "$1" && pkill -SIGUSR1 kitty';
 
         writerProcess.command = ["sh", "-c", cmd, Brand.appId + "-kitty", kittyConfPath, conf];
         writerProcess.running = true;

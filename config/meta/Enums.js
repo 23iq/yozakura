@@ -104,4 +104,5 @@ var TERMINAL_GREETINGS = ["none", "fastfetch"];
 // assets/terminal/fastfetch/presets.json (tests/term-fetch-model.test.cjs keeps them equal)
 var TERMINAL_FETCH_PRESETS = ["sakura", "compact", "boxed", "full", "minimal", "own"];
 var TERMINAL_FETCH_LOGOS = ["distro", "sakura", "custom", "none"];
+var TERMINAL_SHELLS = ["login", "fish"];
 var TERMINAL_CURSOR_SHAPES = ["block", "beam", "underline"];

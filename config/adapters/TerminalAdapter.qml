@@ -10,6 +10,7 @@ JsonAdapter {
     property string fastfetchPreset: "own"
     property string fastfetchLogo: "sakura"
     property string fastfetchLogoPath: ""
+    property string shell: "login"
     property int padding: 12
     property string cursorShape: "beam"
     property bool cursorBlink: true

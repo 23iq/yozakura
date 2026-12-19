@@ -197,7 +197,7 @@ FileView {
             "font": t ? t.font : null,
             "srBgOpacity": t && t.srBg ? t.srBg.opacity : null,
             "terminalOpacity": Glass.terminalOpacity,
-            "terminal": term ? [term.enabled, term.padding, term.cursorShape, term.cursorBlink] : null,
+            "terminal": term ? [term.enabled, term.padding, term.cursorShape, term.cursorBlink, term.shell] : null,
             "kitty": kitty ? [kitty.font, kitty.fontSize] : null,
             "lockscreen": lock ? [lock.style, lock.tone, lock.blur, lock.position, lock.showStatus] : null,
             "wallpaper": wm ? (wm.currentWallpaper || "") : "",

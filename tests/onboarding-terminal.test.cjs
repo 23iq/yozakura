@@ -122,4 +122,12 @@ test("the summary never claims the prompt for a shell that does not load it", ()
     assert.strictEqual(C.promptOutcome(true, "pending"), "pending");
     assert.strictEqual(C.promptOutcome(true, "failed"), "failed");
     assert.strictEqual(C.promptOutcome(true, "none"), "fish_only");
+    assert.strictEqual(C.promptOutcome(true, "none", true), "on");
+    assert.strictEqual(C.promptOutcome(false, "none", true), "");
+    const st = { fishInstalled: true };
+    assert.strictEqual(C.fishInTerminal("/usr/bin/kitty --single-instance", "fish", true, st), true);
+    assert.strictEqual(C.fishInTerminal("foot", "fish", true, st), false);
+    assert.strictEqual(C.fishInTerminal("kitty", "login", true, st), false);
+    assert.strictEqual(C.fishInTerminal("kitty", "fish", false, st), false);
+    assert.strictEqual(C.fishInTerminal("kitty", "fish", true, null), false);
 });

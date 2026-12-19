@@ -155,6 +155,7 @@ curl -fsSL https://raw.githubusercontent.com/23iq/yozakura/main/install.sh | bas
 | `--minimal` | Core runtime, build tools, compositor, terminal and clipboard. No automatic SDDM, NetworkManager or Bluetooth setup |
 | `--with-tools` | Install OCR, Gradia, recording, audio tools, khal and tmux separately. An unavailable tool does not block the desktop |
 | `--no-deps` | Skip packages and services. The installer still sets up compositor files and tries to install the system helper for Extras |
+| `--no-fish` | Skip fish, Starship and fastfetch. By default a first install opens fish in kitty with a themed prompt and a fastfetch greeting; your login shell is not changed, and one other than bash or sh stays in kitty too |
 | `--no-aur` | Skip AUR helper setup on Arch. The shell and login screen use bundled Phosphor fonts |
 | `--compositor NAME` | `hyprland` (default), `niri` or `mango` (Arch only) |
 | `--exclusive` | Hyprland: Yozakura manages the whole Hyprland config (backup first; `yozakura install --restore` undoes it) |
@@ -194,6 +195,7 @@ event, the first one wins. The default locks the session on lid close.
 - **Debian and Ubuntu** use apt. The default Debian 13 repositories tested
   had neither compositor. Ubuntu 26.04 offered Hyprland 0.53 and lacked
   niri. On these releases, install a compatible compositor first.
+- Starship has no Fedora package: the release binary goes to `/usr/local/bin`.
 - Quickshell and matugen can be built or fetched separately where needed.
   For a Quickshell source build, set `CMAKE_BUILD_PARALLEL_LEVEL=1` on
   machines with little memory. Some Extras apps use native apt or zypper
@@ -234,7 +236,7 @@ installer installs from it and `yozakura doctor` checks it.
 | Desktop integration | `xdg-desktop-portal-hyprland`, `xdg-desktop-portal-gtk`, `hyprpolkitagent`, `xdg-utils` | screen sharing, file pickers, password prompts (`hyprpolkitagent` is the fallback when the shell's own polkit agent is off) |
 | Audio and media | `pipewire`, `pipewire-pulse`, `wireplumber`, `playerctl`, `cava`, `ffmpeg`, GStreamer plugins, `gpu-screen-recorder` | media, visualizer, video wallpapers, recording |
 | System panels | `networkmanager`, `bluez`, `brightnessctl`, `ddcutil`, `upower`, `power-profiles-daemon` | network, bluetooth, brightness, battery, power |
-| Tools | `wl-clipboard`, `wtype`, `grim`, `slurp`, `jq`, `python`, `glib2`, `libnotify`, `tesseract`, `fd`, `plocate`, `zenity`, `imagemagick`, `kitty`, `tmux` | clipboard, typing, screenshots, OCR, search, dialogs |
+| Tools | `wl-clipboard`, `wtype`, `grim`, `slurp`, `jq`, `python`, `glib2`, `libnotify`, `tesseract`, `fd`, `plocate`, `zenity`, `imagemagick`, `kitty`, `fish`, `starship`, `fastfetch`, `tmux` | clipboard, typing, screenshots, OCR, search, dialogs, terminal |
 | Optional | `cmake` (voice), `uv` (depth clock), `sddm` (login theme) | opt-in features |
 
 ### Update, check and uninstall

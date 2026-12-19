@@ -37,6 +37,11 @@ with pkgs; [
   fd
   plocate
 
+  # Terminal: the fish prompt and greeting
+  fish
+  starship
+  fastfetch
+
   # Calendar events on the dashboard
   khal
 
